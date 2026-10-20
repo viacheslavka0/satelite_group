@@ -1,0 +1,11 @@
+[
+  { "id": "default", "title": "Значения по умолчанию", "preset": null, "set": {} },
+  { "id": "iridium", "title": "Пресет «Похожа на Iridium»", "preset": "iridium", "set": {} },
+  { "id": "iridium-40", "title": "«Похожа на Iridium» при 40 дБи: линия не сужает зону", "preset": "iridium",
+    "set": { "satGainDbi": 40 } },
+  { "id": "claim-30", "title": "Вывод занятия при 30 дБи: 288 аппаратов (400 км, 70°, 12×24, ε = 17°)", "preset": null,
+    "set": { "altitudeKm": 400, "inclinationDeg": 70, "planes": 12, "satsPerPlane": 24, "minElevationDeg": 17 } },
+  { "id": "claim-38", "title": "Вывод занятия при 38 дБи: 36 аппаратов (800 км, 75°, 6×6, ε = 5°)", "preset": null,
+    "set": { "altitudeKm": 800, "inclinationDeg": 75, "planes": 6, "satsPerPlane": 6, "minElevationDeg": 5,
+             "satGainDbi": 38 } }
+]
