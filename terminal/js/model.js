@@ -6,11 +6,11 @@
  * поэтому нигде не может появиться второй, чуть другой вариант той же формулы.
  *
  * Главное решение этого файла — связь геометрии и линии связи. Спутник, видимый
- * над горизонтом, ещё не значит установленную связь: у края зоны трасса длиннее
- * и сигнал может не дотянуться. Поэтому покрытие считается не по заявленному
- * минимальному углу места, а по эффективному: тому, на котором линия действительно
- * замыкается. Если запас по линии выполнен, эти углы совпадают и поправка ничего
- * не меняет — она срабатывает ровно тогда, когда в проекте противоречие.
+ * над горизонтом, ещё не значит нужную скорость: у края зоны трасса длиннее, путь
+ * сквозь атмосферу и дождь толще, плоская антенна терминала смотрит вбок. Поэтому
+ * покрытие считается не по заявленному минимальному углу места, а по эффективному:
+ * тому, начиная с которого терминал получает требуемую скорость. Если пункт ТЗ про
+ * скорость выполнен, эти углы совпадают и поправка ничего не меняет.
  */
 "use strict";
 
@@ -24,8 +24,8 @@
 
   /**
    * Угол места, начиная с которого связь действительно работает:
-   * не ниже заявленного и не ниже того, где запас по линии выходит в ноль.
-   * Если запаса нет даже в зените, возвращает 90°: зона вырождается в точку.
+   * не ниже заявленного и не ниже того, где скорость падает до требуемой.
+   * Если требуемой скорости нет даже в зените, возвращает 90°: зона вырождается в точку.
    */
   function effectiveElevationDeg(state) {
     const working = link.minWorkingElevation(state, state.altitudeKm);
@@ -64,6 +64,8 @@
     const metrics = {
       satCount: sats.length,
       footprintRadiusKm: orbit.footprintRadiusKm(s.altitudeKm, effectiveDeg),
+      edgeRateMbps: edge.rateMbps,
+      zenithRateMbps: zenith.rateMbps,
       edgeMarginDb: edge.marginDb,
       zenithMarginDb: zenith.marginDb,
       continuousShare: coverage ? coverage.continuousShare * 100 : NaN,
@@ -83,6 +85,7 @@
       workingElevationDeg,
       effectiveElevationDeg: effectiveDeg,
       geometryLimited,              // линия сужает зону по сравнению с заявленной
+      cities: coverage && coverage.cities ? coverage.cities : null,
       periodMin: orbit.periodSeconds(s.altitudeKm) / 60,
       speedKmS: orbit.orbitalSpeed(s.altitudeKm),
       lambdaDeg: orbit.footprintAngle(s.altitudeKm, effectiveDeg) / App.CONST.DEG,
@@ -91,7 +94,7 @@
                       / App.CONST.DEG * 86400,
       delayMsOneWay: link.oneWayDelayMs(edge.distanceKm),
       dopplerKHzEdge: link.dopplerKHz(s, s.altitudeKm, s.minElevationDeg),
-      gOverTDbK: link.gOverTDbK(s),
+      gOverTDbK: s.satGOverTDbK,
       metrics,
       requirements: checkRequirements(metrics)
     };

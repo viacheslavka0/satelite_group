@@ -39,10 +39,11 @@
       86164.09, orbit.periodSeconds(geoAlt), 2, "с",
       "Большая полуось 42 164,17 км. Ожидаются звёздные сутки.");
 
-    // Первая космическая скорость у поверхности Земли: 7,905 км/с.
+    // Первая космическая скорость у поверхности Земли: √(μ/R) = 7,910 км/с при R = 6371 км
+    // (справочные 7,905 км/с относятся к экваториальному радиусу 6378 км).
     check("Эталон", "Первая космическая скорость",
-      7.905, orbit.orbitalSpeed(0), 0.005, "км/с",
-      "Круговая скорость на нулевой высоте.");
+      7.910, orbit.orbitalSpeed(0), 0.001, "км/с",
+      "Круговая скорость на нулевой высоте при среднем радиусе 6371 км.");
 
     // Солнечно-синхронная орбита: прецессия узла равна 360° за тропический год,
     // то есть 0,9856 °/сут. Высота 800 км требует наклонения около 98,6°.
@@ -50,15 +51,15 @@
       0.9856, orbit.nodalRegressionRadS(800, 98.6) / DEG * 86400, 0.02, "°/сут",
       "800 км, наклонение 98,6°. Проверяет формулу J2 целиком.");
 
-    // Постоянная в формуле потерь: при d = 1 км и f = 1 МГц потери равны 32,44 дБ.
-    check("Эталон", "Потери на трассе, d = 1 км, f = 1 МГц",
-      32.44, link.freeSpaceLossDb(1, 1), 0.01, "дБ",
-      "Проверяет саму константу 32,44 = 20·lg(4π·10⁶/c).");
+    // Постоянная в формуле потерь: при d = 1 км и f = 1 ГГц потери равны справочным 92,45 дБ.
+    check("Эталон", "Потери на трассе, d = 1 км, f = 1 ГГц",
+      92.45, link.freeSpaceLossDb(1, 1), 0.005, "дБ",
+      "Справочная константа 92,45 против 20·lg(4π·10¹²/c), посчитанной из скорости света.");
 
-    // Спектральная плотность теплового шума при 290 К: справочные −174 дБм/Гц.
-    check("Эталон", "Плотность шума при 290 К",
-      -174, 10 * Math.log10(C.BOLTZMANN_J_K * 290) + 30, 0.05, "дБм/Гц",
-      "Считается из постоянной Больцмана, а не вписана числом.");
+    // Постоянная Больцмана в децибелах: справочные −228,6 дБВт/(К·Гц).
+    check("Эталон", "Постоянная Больцмана в децибелах",
+      -228.6, C.BOLTZMANN_DBW_K_HZ, 0.005, "дБВт/(К·Гц)",
+      "Входит в C/N₀ через G/T. Считается из k, а не вписана числом.");
 
     // Зона видимости Iridium: высота 780 км, рабочий угол места 8,2°.
     // Радиус пятна по поверхности около 2200 км по открытым данным.
@@ -85,7 +86,7 @@
 
     // Доплер: аналитическая формула против численной производной дальности
     // вдоль настоящего пролёта через зенит.
-    const st = Object.assign({}, App.state, { freqMHz: 2000 });
+    const st = Object.assign({}, App.state, { freqGHz: 30 });
     let worstDoppler = 0;
     for (const h of [400, 550, 1200]) {
       const n = orbit.meanMotion(h), R = C.EARTH_RADIUS_KM, r = R + h;
@@ -94,7 +95,7 @@
         const lam = orbit.footprintAngle(h, elev);
         const dt = 0.01;
         const dRangeDt = (range(lam + n * dt) - range(lam - n * dt)) / (2 * dt);   // км/с
-        const numeric = st.freqMHz * 1e6 * dRangeDt / C.LIGHT_SPEED_KM_S / 1000;   // кГц
+        const numeric = st.freqGHz * 1e9 * dRangeDt / C.LIGHT_SPEED_KM_S / 1000;   // кГц
         const analytic = link.dopplerKHz(st, h, elev);
         worstDoppler = Math.max(worstDoppler, Math.abs(numeric - analytic));
       }
@@ -102,15 +103,22 @@
     check("Согласованность", "Доплер: формула против производной дальности",
       0, worstDoppler, 0.05, "кГц", "Пролёт через зенит, 12 точек.");
 
-    // Плотность шума через температуру против классической записи −174 + NF.
-    let worstNoise = 0;
-    for (const nf of [1, 2, 3, 5, 8]) {
-      const s = Object.assign({}, App.state, { satNoiseFigureDb: nf, antennaTempK: 290 });
-      worstNoise = Math.max(worstNoise, Math.abs(link.noiseDensityDbmHz(s) - (-173.98 + nf)));
+    // На угле места, где запас выходит в ноль, предел скорости обязан равняться требуемой:
+    // пункт ТЗ про скорость и рабочий угол места — одно и то же условие.
+    let worstRate = 0;
+    for (const ant of ["flat", "dish"]) {
+      for (const rain of [0, 3, 8]) {
+        for (const h of [400, 800, 1600]) {
+          const s = Object.assign({}, App.state, { termAntenna: ant, rainZenithDb: rain });
+          const work = link.minWorkingElevation(s, h);
+          if (work === null || work < 1e-6) continue;
+          const rate = link.uplink(s, h, work).rateMbps;
+          worstRate = Math.max(worstRate, Math.abs(rate - App.SERVICE.edgeRateMbps));
+        }
+      }
     }
-    check("Согласованность", "Шум: через температуру против −174 + NF",
-      0, worstNoise, 0.02, "дБ",
-      "При температуре антенны 290 К обе записи обязаны совпадать.");
+    check("Согласованность", "Скорость на рабочем угле места равна требуемой",
+      0, worstRate, 1e-3, "Мбит/с", "Шеннон и требуемое ОСШ сходятся на одном угле: 18 сочетаний.");
 
     // Быстрый расчёт покрытия против прямого перебора.
     let worstCoverage = 0, worstGapDiff = 0;
@@ -154,7 +162,7 @@
         "Получено " + (cov.meanAvailability * 100).toFixed(3) + " % времени.");
     }
 
-    // Один спутник с зоной видимости во всё полушарие закрывает Россию всегда.
+    // Один спутник, даже высокий и с широкой зоной, страну непрерывно не закрывает: он улетает.
     {
       const s = Object.assign({}, App.state,
         { planes: 1, satsPerPlane: 1, inclinationDeg: 90, minElevationDeg: 5,
@@ -189,8 +197,8 @@
     {
       let consistent = true;
       for (const el of [5, 15, 25, 40]) {
-        for (const g of [26, 32, 40]) {
-          const s = Object.assign({}, App.state, { minElevationDeg: el, satGainDbi: g });
+        for (const rain of [0, 3, 8]) {
+          const s = Object.assign({}, App.state, { minElevationDeg: el, rainZenithDb: rain });
           const eff = App.model.effectiveElevationDeg(s);
           const work = link.minWorkingElevation(s, s.altitudeKm);
           if (eff < el - 1e-9) consistent = false;
@@ -199,7 +207,7 @@
         }
       }
       checkBool("Предельный случай", "Эффективный угол места не ниже заявленного и рабочего",
-        consistent, "12 сочетаний угла места и усиления антенны спутника.");
+        consistent, "12 сочетаний угла места и ослабления в дожде.");
     }
 
     // Запас по линии растёт с углом места.
@@ -215,6 +223,10 @@
       checkBool("Предельный случай", "Запас растёт вместе с углом места", monotonic,
         "Проверка обосновывает поиск делением отрезка в minWorkingElevation.");
     }
+
+    // Плоская антенна, у которой спутник ровно в зените, ничего не теряет на отклонении луча.
+    check("Предельный случай", "Плоская антенна в зените: потери на отклонение",
+      0, link.scanLossDb({ termAntenna: "flat" }, 90), 1e-12, "дБ", "Луч смотрит по нормали к антенне.");
 
     return tests.slice();
   }

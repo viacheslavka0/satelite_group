@@ -19,6 +19,16 @@
 
   const digitsFor = def => (def.step < 1 ? 1 : 0);
 
+  /**
+   * Значение в пределах ползунка и на его шаге. Без этого в поле «плоскостей» можно
+   * было набрать 6,5: на экране «7», а в расчёте 6,5 плоскости — уже не схема Уокера.
+   */
+  function snapToControl(def, value) {
+    const clamped = Math.min(def.max, Math.max(def.min, value));
+    const steps = Math.round((clamped - def.min) / def.step);
+    return Number((def.min + steps * def.step).toFixed(6));
+  }
+
   /* ================= Органы управления ================= */
 
   function buildControls(hostId, definitions, onChange) {
@@ -63,7 +73,7 @@
     const apply = (raw, fromField) => {
       let v = parse(raw);
       if (!isFinite(v)) { syncOne(def.key); return; }
-      v = Math.min(def.max, Math.max(def.min, v));
+      v = snapToControl(def, v);
       App.state[def.key] = v;
       if (fromField) syncOne(def.key); else number.value = f.num(v, digitsFor(def));
       onChange(def.key);
@@ -180,9 +190,14 @@
       const ratio = req.cmp === "gte"
         ? (req.target ? Math.max(0, Math.min(1, req.value / req.target)) : 1)
         : (req.value > 0 ? Math.max(0, Math.min(1, req.target / req.value)) : 1);
+      /* Округление — в сторону невыполнения: 94,96 % при пороге 95 % должно читаться
+         как 94,9 %, а не как «95,0 %» рядом с красной отметкой. */
+      const k = Math.pow(10, req.digits);
+      const toward = req.cmp === "gte" ? Math.floor(req.value * k + 1e-9) / k
+                                       : Math.ceil(req.value * k - 1e-9) / k;
       const shown = req.key === "gapP99Min"
         ? f.minutes(req.value, false)
-        : f.num(req.value, req.digits) + " " + req.unit;
+        : f.num(toward, req.digits) + " " + req.unit;
 
       return `<tr>
         <td class="c-mark"><span class="mark ${met ? "ok" : "bad"}" role="img"
@@ -218,10 +233,10 @@
     if (!result.geometryLimited) { host.hidden = true; host.textContent = ""; return; }
     host.hidden = false;
     host.textContent = result.workingElevationDeg === null
-      ? "Запаса по линии нет даже в зените: связь не устанавливается нигде, покрытие равно нулю."
-      : "Заявлен угол места " + f.num(result.state.minElevationDeg, 0) + "°, но линия замыкается " +
-        "только с " + f.num(result.effectiveElevationDeg, 1) + "°. Покрытие посчитано по рабочему углу: " +
-        "ниже него спутник виден, а телефон до него не дотягивается.";
+      ? "Требуемой скорости нет даже в зените: связь не устанавливается нигде, покрытие равно нулю."
+      : "Заявлен угол места " + f.num(result.state.minElevationDeg, 0) + "°, но требуемую скорость терминал " +
+        "получает только с " + f.num(result.effectiveElevationDeg, 1) + "°. Покрытие посчитано по рабочему углу: " +
+        "ниже него спутник виден, но скорости не хватает.";
   }
 
   /**
@@ -265,10 +280,11 @@
 
     html += group("Зона видимости") +
       line("Заявленный угол места", f.num(s.minElevationDeg, 0) + "°") +
-      line("Рабочий угол места",
-           result.workingElevationDeg === null ? "связь не устанавливается"
-             : f.num(result.workingElevationDeg, 1) + "°",
-           "Угол, начиная с которого запас по линии неотрицателен.") +
+      line("Скорость не ниже требуемой — с угла",
+           result.workingElevationDeg === null ? "ни при каком угле"
+             : f.num(result.workingElevationDeg, 1) + "°") +
+      line("Рабочий угол места", f.num(result.effectiveElevationDeg, 1) + "°",
+           "Больший из двух углов выше: по нему считаются зона и покрытие.") +
       line("Угловой радиус рабочей зоны λ", f.num(result.lambdaDeg, 3) + "°",
            result.geometryLimited
              ? "По заявленному углу было бы " + f.num(result.declaredLambdaDeg, 3) + "°."
@@ -299,30 +315,31 @@
   }
 
   function renderLinkReadout(result) {
-    const s = result.state, e = result.edge;
+    const s = result.state, e = result.edge, z = result.zenith;
     const working = result.workingElevationDeg;
-    let html = group("Приёмный тракт спутника") +
-      line("Системная шумовая температура", f.num(e.noiseTempK, 1) + " К") +
-      line("Спектральная плотность шума", f.num(e.n0DbmHz, 2) + " дБм/Гц") +
-      line("Добротность G/T", f.signed(result.gOverTDbK, 2) + " дБ/К");
-
-    html += group("Линия на краю зоны") +
-      line("ЭИИМ телефона", f.num(e.eirpDbm, 1) + " дБм") +
-      line("Отношение C/N₀", f.num(e.cn0DbHz, 1) + " дБ·Гц") +
-      line("Минимальный рабочий угол места",
-           working === null ? "связи нет ни при каком угле"
-                            : f.num(working, 1) + "°",
+    let html = group("Скорость терминала") +
+      line("В зените", f.num(z.rateMbps, 0) + " Мбит/с") +
+      line("На краю зоны, " + f.num(s.minElevationDeg, 0) + "°", f.num(e.rateMbps, 0) + " Мбит/с",
+           "Предел Шеннона в полосе " + f.num(s.bandwidthMHz, 0) + " МГц: верхняя граница, реальная скорость ниже.") +
+      line("Требуется по ТЗ", f.num(App.SERVICE.edgeRateMbps, 0) + " Мбит/с") +
+      line("Скорость не ниже требуемой — с угла",
+           working === null ? "ни при каком угле" : f.num(working, 1) + "°",
            working === null ? null
              : working > s.minElevationDeg
-               ? "Выше заданной границы зоны: у края зоны запаса не хватает."
-               : "Ниже заданной границы зоны: запас есть во всей зоне.");
+               ? "Выше заданной границы зоны: у края зоны скорости не хватает."
+               : "Ниже заданной границы зоны: скорости хватает во всей зоне.");
+
+    html += group("Линия на краю зоны") +
+      line("ЭИИМ терминала", f.num(e.eirpDbm, 1) + " дБм") +
+      line("Отношение C/N₀", f.num(e.cn0DbHz, 1) + " дБ·Гц") +
+      line("Добротность G/T спутника", f.signed(result.gOverTDbK, 1) + " дБ/К");
 
     html += group("Динамика пролёта") +
-      line("Задержка в одну сторону", f.num(result.delayMsOneWay, 2) + " мс") +
-      line("Задержка туда и обратно", f.num(2 * result.delayMsOneWay, 2) + " мс") +
-      line("Доплеровский сдвиг у края зоны", "±" + f.num(result.dopplerKHzEdge, 2) + " кГц") +
+      line("Задержка в одну сторону", f.num(result.delayMsOneWay, 2) + " мс") +
+      line("Задержка туда и обратно", f.num(2 * result.delayMsOneWay, 2) + " мс") +
+      line("Доплеровский сдвиг у края зоны", "±" + f.num(result.dopplerKHzEdge, 0) + " кГц") +
       line("Доля периода в зоне видимости",
-           f.num(2 * result.lambdaDeg / 360 * 100, 2) + " %",
+           f.num(2 * result.lambdaDeg / 360 * 100, 2) + " %",
            "Грубая оценка: доля витка, проходящая над зоной радиуса λ.");
 
     $("readoutLink").innerHTML = html;
@@ -334,25 +351,59 @@
     const row = (name, a, b, extra) =>
       `<tr${extra || ""}><td>${name}</td><td>${a}</td><td>${b}</td></tr>`;
     /* Статья вычитается из бюджета: ноль остаётся нулём, а не «минус ноль». */
-    const loss = (v, d) => (v === 0 ? f.num(0, d) : "\u2212" + f.num(v, d));
+    const loss = (v, d) => (Math.abs(v) < 0.5 * Math.pow(10, -d) ? f.num(0, d) : "−" + f.num(v, d));
+    const kDb = App.CONST.BOLTZMANN_DBW_K_HZ;
+    const bwDb = 10 * Math.log10(s.bandwidthMHz * 1e6);
 
     $("budget").innerHTML =
       `<thead><tr><th>Статья бюджета</th>
          <th>спутник в зените</th>
          <th>край зоны, ${f.num(s.minElevationDeg, 0)}°</th></tr></thead><tbody>` +
-      row("Мощность передатчика телефона", f.num(s.phoneTxDbm, 1) + " дБм", f.num(s.phoneTxDbm, 1) + " дБм") +
-      row("Усиление антенны телефона", f.signed(s.phoneGainDbi, 1) + " дБи", f.signed(s.phoneGainDbi, 1) + " дБи") +
-      row("Наклонная дальность", f.num(z.distanceKm, 0) + " км", f.num(e.distanceKm, 0) + " км") +
-      row("Потери в свободном пространстве", loss(z.pathLossDb, 2) + " дБ", loss(e.pathLossDb, 2) + " дБ") +
-      row("Дополнительные потери", loss(s.extraLossDb, 1) + " дБ", loss(s.extraLossDb, 1) + " дБ") +
-      row("Усиление антенны спутника", f.signed(s.satGainDbi, 1) + " дБи", f.signed(s.satGainDbi, 1) + " дБи") +
-      row("Мощность на входе приёмника", f.num(z.rxPowerDbm, 2) + " дБм", f.num(e.rxPowerDbm, 2) + " дБм") +
-      row("Мощность шума в полосе", f.num(z.noiseDbm, 2) + " дБм", f.num(e.noiseDbm, 2) + " дБм") +
-      row("Отношение сигнал/шум", f.num(z.snrDb, 2) + " дБ", f.num(e.snrDb, 2) + " дБ") +
-      row("Требуемое отношение сигнал/шум", loss(s.requiredSnrDb, 1) + " дБ", loss(s.requiredSnrDb, 1) + " дБ") +
-      `<tr class="total"><td>Запас по линии</td>
-         <td class="${cls(z.marginDb)}">${f.signed(z.marginDb, 2)} дБ</td>
-         <td class="${cls(e.marginDb)}">${f.signed(e.marginDb, 2)} дБ</td></tr></tbody>`;
+      row("Мощность передатчика терминала", f.num(s.termTxDbm, 1) + " дБм", f.num(s.termTxDbm, 1) + " дБм") +
+      row("Усиление антенны терминала", f.signed(s.termGainDbi, 1) + " дБи", f.signed(s.termGainDbi, 1) + " дБи") +
+      row("Потери на отклонение луча", loss(z.scanLossDb, 2) + " дБ", loss(e.scanLossDb, 2) + " дБ") +
+      row("Наклонная дальность", f.num(z.distanceKm, 0) + " км", f.num(e.distanceKm, 0) + " км") +
+      row("Потери в свободном пространстве", loss(z.pathLossDb, 2) + " дБ", loss(e.pathLossDb, 2) + " дБ") +
+      row("Атмосфера и дождь", loss(z.atmLossDb, 2) + " дБ", loss(e.atmLossDb, 2) + " дБ") +
+      row("Добротность G/T спутника", f.signed(s.satGOverTDbK, 1) + " дБ/К", f.signed(s.satGOverTDbK, 1) + " дБ/К") +
+      row("Постоянная Больцмана, −10·lg k", f.signed(-kDb, 2) + " дБ", f.signed(-kDb, 2) + " дБ") +
+      row("Отношение C/N₀", f.num(z.cn0DbHz, 2) + " дБ·Гц", f.num(e.cn0DbHz, 2) + " дБ·Гц") +
+      row("Полоса, 10·lg B", loss(bwDb, 2) + " дБ", loss(bwDb, 2) + " дБ") +
+      row("Отношение сигнал/шум", f.num(z.snrDb, 2) + " дБ", f.num(e.snrDb, 2) + " дБ") +
+      row("Нужно для " + f.num(App.SERVICE.edgeRateMbps, 0) + " Мбит/с",
+          f.num(z.requiredSnrDb, 2) + " дБ", f.num(e.requiredSnrDb, 2) + " дБ") +
+      `<tr class="total"><td>Запас по ОСШ</td>
+         <td class="${cls(z.marginDb)}">${f.signed(z.marginDb, 2)} дБ</td>
+         <td class="${cls(e.marginDb)}">${f.signed(e.marginDb, 2)} дБ</td></tr>` +
+      `<tr class="total"><td>Скорость, предел Шеннона</td>
+         <td class="${cls(z.marginDb)}">${f.num(z.rateMbps, 0)} Мбит/с</td>
+         <td class="${cls(e.marginDb)}">${f.num(e.rateMbps, 0)} Мбит/с</td></tr></tbody>`;
+  }
+
+  /* ================= Опорные пункты ================= */
+
+  /** Таблица городов под глобусом: доля времени со связью и самый долгий перерыв. */
+  function renderCities(result) {
+    const host = $("cityTable"), summary = $("citySummary");
+    const cities = result && result.cities;
+    if (!cities) {
+      host.innerHTML = "";
+      summary.textContent = "Считаю связь в городах…";
+      return;
+    }
+    const steady = cities.filter(c => c.continuous).length;
+    summary.textContent = `Без перерывов: ${steady} из ${cities.length}.`;
+    const status = c => c.continuous ? ["ok", "без перерывов"]
+      : c.availability === 0 ? ["bad", "связи нет"] : ["warn", "с перерывами"];
+    host.innerHTML = `<thead><tr><th>Терминал</th><th class="n">Широта</th><th class="n">Связь, % времени</th>
+        <th class="n">Самый долгий перерыв</th><th>Итог</th></tr></thead><tbody>` +
+      cities.map(c => {
+        const [cls, text] = status(c);
+        return `<tr><td>${c.name}</td><td class="n">${f.num(c.lat, 1)}°</td>
+          <td class="n">${f.num(Math.floor(c.availability * 1000) / 10, 1)}</td>
+          <td class="n">${c.continuous ? "—" : f.minutes(c.maxGapMin, false)}</td>
+          <td class="city-${cls}">${text}</td></tr>`;
+      }).join("") + "</tbody>";
   }
 
   /** Легенда карты: шкала доступности и обозначения слоёв. */
@@ -362,7 +413,8 @@
     $("scale").innerHTML =
       `<span class="scale-ramp"><span>связь всё время</span>${steps}<span>связи нет</span></span>` +
       `<span class="scale-key"><i style="background:var(--sat)"></i>спутник</span>` +
-      `<span class="scale-key"><i style="background:var(--foot)"></i>рабочая зона</span>`;
+      `<span class="scale-key"><i style="background:var(--foot)"></i>рабочая зона</span>` +
+      `<span class="scale-key"><i class="city-dot"></i>терминал в городе</span>`;
   }
 
   /* ================= Лист формул ================= */
@@ -503,7 +555,7 @@
     }
     let html = `<thead><tr>
         <th>Время</th><th>Группировка</th><th class="n">Аппаратов</th>
-        <th class="n">Непрерывно</th><th class="n">Перерыв p99</th><th class="n">Запас</th>
+        <th class="n">Непрерывно</th><th class="n">Перерыв p99</th><th class="n">Скорость на краю</th>
         <th>ТЗ</th><th></th></tr></thead><tbody>`;
 
     entries.forEach((e, i) => {
@@ -516,7 +568,7 @@
         <td class="n">${f.num(e.metrics.satCount, 0)}</td>
         <td class="n">${f.num(e.metrics.continuousShare, 1)} %</td>
         <td class="n">${f.num(e.metrics.gapP99Min, 1)} мин</td>
-        <td class="n">${f.signed(e.metrics.edgeMarginDb, 1)} дБ</td>
+        <td class="n">${f.num(e.metrics.edgeRateMbps, 0)} Мбит/с</td>
         <td class="${e.passed ? "passed" : "failed"}">${e.passed ? "выполнено" : "нет"}</td>
         <td><button type="button" class="restore" data-i="${i}">Вернуть</button></td>
       </tr>`;
@@ -684,7 +736,7 @@
     buildControls, syncControls, updatePhasingLimit, buildPresets, markPreset,
     buildSegmentedInto, syncSegmentedInto,
     renderRequirements, setCoverageBusy, renderBestNote, renderOrbitReadout, renderLinkReadout,
-    renderBudget, renderScale, renderFormulas, renderSelftest,
+    renderBudget, renderCities, renderScale, renderFormulas, renderSelftest,
     renderConvergence, renderConvergenceProgress,
     renderBenchVars, renderBenchResult, renderBenchLog, renderCheckpoints,
     buildSweepSelectors, renderSweepTable, renderJournal, toast, esc

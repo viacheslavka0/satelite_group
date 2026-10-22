@@ -18,12 +18,13 @@
 
   const layers = { footprints: true, availability: true };
   let fractions = null;   // доля времени со связью по точкам сетки, приходит из расчёта
+  let cityStats = null;   // связь в опорных пунктах, приходит из расчёта
 
   /** Читает цвета из CSS-токенов, чтобы тема задавалась только в styles.css. */
   function readColors() {
     const cs = getComputedStyle(document.documentElement);
     ["ocean", "land", "rus", "border", "grat", "foot", "sat", "none",
-     "av0", "av1", "av2", "av3", "av4"].forEach(k => {
+     "av0", "av1", "av2", "av3", "av4", "city", "city-ok", "city-warn", "city-bad"].forEach(k => {
       colors[k] = cs.getPropertyValue("--" + k).trim();
     });
     colors.ramp = [colors.av0, colors.av1, colors.av2, colors.av3, colors.av4];
@@ -167,6 +168,8 @@
       ctx.globalAlpha = 1;
     }
 
+    drawCities(c);
+
     // Спутники в подспутниковых точках.
     ctx.fillStyle = colors.sat;
     const satRadius = T > 600 ? 1.3 : T > 200 ? 1.8 : 2.6;
@@ -178,6 +181,40 @@
       ctx.arc(q[0], q[1], satRadius, 0, 2 * Math.PI);
       ctx.fill();
     }
+  }
+
+  /**
+   * Терминалы в городах: точка с подписью. Цвет точки — итог за сутки:
+   * без перерывов, с перерывами, без связи. Пока покрытие считается — нейтральный.
+   */
+  function drawCities(c) {
+    const cities = App.CITIES || [];
+    ctx.font = "11px " + getComputedStyle(document.documentElement).getPropertyValue("--font-text");
+    ctx.textBaseline = "middle";
+    cities.forEach((city, i) => {
+      const lon = city.lon * DEG, lat = city.lat * DEG;
+      const dot = Math.cos(lat) * Math.cos(lon) * c.x + Math.cos(lat) * Math.sin(lon) * c.y + Math.sin(lat) * c.z;
+      if (dot < 0.1) return;                       // обратная сторона Земли или самый край диска
+      const q = projection([city.lon, city.lat]);
+      if (!q) return;
+      const stat = cityStats && cityStats[i];
+      const fill = !stat ? colors.city
+        : stat.continuous ? colors["city-ok"] : stat.availability > 0 ? colors["city-warn"] : colors["city-bad"];
+      ctx.beginPath();
+      ctx.arc(q[0], q[1], 3.6, 0, 2 * Math.PI);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = colors.ocean;
+      ctx.stroke();
+      // подпись с тёмной обводкой, чтобы читалась поверх любой заливки
+      const x = city.labelLeft ? q[0] - 6 - ctx.measureText(city.name).width : q[0] + 6;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = colors.ocean;
+      ctx.strokeText(city.name, x, q[1]);
+      ctx.fillStyle = colors.city;
+      ctx.fillText(city.name, x, q[1]);
+    });
   }
 
   function fillPath(geo, color) { ctx.beginPath(); path(geo); ctx.fillStyle = color; ctx.fill(); }
@@ -218,6 +255,7 @@
   /** Принимает готовый результат покрытия: сам глобус ничего не считает. */
   function setCoverage(coverage) {
     fractions = coverage ? coverage.fractions : null;
+    cityStats = coverage && coverage.cities ? coverage.cities : null;
   }
 
   App.globe = { init, resize, draw, readColors, layers, setCoverage, AVAILABILITY_STEPS };

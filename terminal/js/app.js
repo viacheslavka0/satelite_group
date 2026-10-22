@@ -77,6 +77,7 @@
     const bar = $("progress");
     bar.firstElementChild.style.width = (coverageRun.progress * 100).toFixed(0) + "%";
     App.ui.setCoverageBusy(!done, coverageRun.progress);
+    $("cityTable").classList.toggle("stale", !done);
 
     if (done) {
       const coverage = coverageRun.result();
@@ -87,6 +88,7 @@
       App.ui.renderRequirements(result);
       App.ui.renderBestNote(App.session.best(), result.metrics.satCount);
       App.ui.renderOrbitReadout(result);
+      App.ui.renderCities(result);
       if ($("detFormulas").open) App.ui.renderFormulas(result);
       if (!playing) drawGlobe();
     }
@@ -223,7 +225,7 @@
 
     $("actReport").addEventListener("click", () => {
       if (!result) return;
-      App.session.download("расчёт-группировки.csv", App.session.reportToCsv(result));
+      App.session.download("расчёт-группировки-терминал.csv", App.session.reportToCsv(result));
       App.ui.toast("Отчёт сохранён");
     });
 
@@ -501,6 +503,7 @@
       recompute(true);
     });
     App.ui.renderScale();
+    App.ui.renderCities(null);
 
     setupTabs();
     setupGlobeBar();

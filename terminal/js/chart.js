@@ -1,9 +1,9 @@
 /*
  * chart.js
- * Два графика: запас по линии в зависимости от угла места и результат развёртки.
+ * Два графика: скорость терминала в зависимости от угла места и результат развёртки.
  *
  * Оформление подчинено чтению значений: тонкие оси, подписи прямо у линий вместо
- * легенды, выделена только та область, которая меняет вывод («сигнал не принимается»,
+ * легенды, выделена только та область, которая меняет вывод («скорости не хватает»,
  * «требование ТЗ»).
  */
 "use strict";
@@ -50,46 +50,36 @@
       .attr("text-anchor", "middle").attr("fill", c.muted).style("font-size", "12px").text(yLabel);
   }
 
-  /* ---------- Запас по линии ---------- */
+  /* ---------- Скорость терминала по углу места ---------- */
 
   function drawMargin(selector, state) {
     const svg = d3.select(selector);
     svg.selectAll("*").remove();
     const c = palette();
 
-    const margin = (h, el) => App.link.uplink(state, h, el).marginDb;
+    const rate = (h, el) => App.link.uplink(state, h, el).rateMbps;
     const refs = REFERENCE_ALTITUDES.filter(h => Math.abs(h - state.altitudeKm) > 70);
     const elevations = d3.range(1, 90.01, 1);
-    const all = [state.altitudeKm, ...refs].flatMap(h => elevations.map(el => margin(h, el)));
+    const all = [state.altitudeKm, ...refs].flatMap(h => elevations.map(el => rate(h, el)));
+    const target = App.SERVICE.edgeRateMbps;
 
     const x = d3.scaleLinear([0, 90], [M.left, W - M.right]);
-    const y = d3.scaleLinear([Math.min(-6, d3.min(all)), Math.max(6, d3.max(all))],
-                             [H - M.bottom, M.top]).nice();
+    const y = d3.scaleLinear([0, Math.max(target * 1.5, d3.max(all))], [H - M.bottom, M.top]).nice();
 
-    // область, где сигнал не принимается
+    // область, где скорости не хватает
     svg.append("rect")
       .attr("x", M.left).attr("width", W - M.left - M.right)
-      .attr("y", y(0)).attr("height", Math.max(0, y.range()[0] - y(0)))
+      .attr("y", y(target)).attr("height", Math.max(0, y.range()[0] - y(target)))
       .attr("fill", c.bad).attr("opacity", 0.07);
 
-    frame(svg, x, y, c, "угол места спутника над горизонтом, градусы", "запас по линии, дБ",
+    frame(svg, x, y, c, "угол места спутника над горизонтом, градусы", "скорость терминала, Мбит/с",
           d => f.num(d, 0));
 
-    // нулевая линия и порог ТЗ
-    const target = (App.REQUIREMENTS.find(r => r.key === "edgeMarginDb") || {}).target;
     svg.append("line").attr("x1", M.left).attr("x2", W - M.right)
-      .attr("y1", y(0)).attr("y2", y(0)).attr("stroke", c.bad).attr("stroke-width", 1.5);
-    svg.append("text").attr("x", W - M.right - 4).attr("y", y(0) + 14).attr("text-anchor", "end")
-      .attr("fill", c.bad).style("font-size", "11.5px").text("ниже сигнал не принимается");
-
-    if (target !== undefined && y(target) > M.top) {
-      svg.append("line").attr("x1", M.left).attr("x2", W - M.right)
-        .attr("y1", y(target)).attr("y2", y(target))
-        .attr("stroke", c.ok).attr("stroke-dasharray", "5 4").attr("stroke-width", 1.2);
-      svg.append("text").attr("x", M.left + 5).attr("y", y(target) - 5)
-        .attr("fill", c.ok).style("font-size", "11.5px")
-        .text("требование ТЗ: " + f.signed(target, 0) + " дБ");
-    }
+      .attr("y1", y(target)).attr("y2", y(target)).attr("stroke", c.bad).attr("stroke-width", 1.5);
+    svg.append("text").attr("x", M.left + 5).attr("y", y(target) - 5)
+      .attr("fill", c.bad).style("font-size", "11.5px")
+      .text("требование ТЗ: " + f.num(target, 0) + " Мбит/с, ниже скорости не хватает");
 
     // граница рабочей зоны: минимальный угол места
     svg.append("line").attr("x1", x(state.minElevationDeg)).attr("x2", x(state.minElevationDeg))
@@ -98,9 +88,9 @@
     svg.append("text").attr("x", x(state.minElevationDeg) + 5).attr("y", M.top + 11)
       .attr("fill", c.ink2).style("font-size", "11.5px").text("край зоны видимости");
 
-    const line = h => d3.line().x(d => x(d)).y(d => y(margin(h, d)))(elevations);
+    const line = h => d3.line().x(d => x(d)).y(d => y(rate(h, d)))(elevations);
     const labelAt = (h, text, color, weight) => {
-      const el = 90, v = margin(h, el);
+      const v = rate(h, 90);
       svg.append("text").attr("x", W - M.right + 6).attr("y", y(v) + 4)
         .attr("fill", color).style("font-size", weight ? "12px" : "11.5px")
         .style("font-weight", weight ? "700" : "400")
@@ -118,9 +108,9 @@
     labelAt(state.altitudeKm, f.num(state.altitudeKm, 0) + " км", c.ink, true);
 
     // точка, по которой проверяется ТЗ
-    const edgeValue = margin(state.altitudeKm, state.minElevationDeg);
+    const edgeValue = rate(state.altitudeKm, state.minElevationDeg);
     svg.append("circle").attr("cx", x(state.minElevationDeg)).attr("cy", y(edgeValue)).attr("r", 4.5)
-      .attr("fill", edgeValue >= (target || 0) ? c.ok : c.bad);
+      .attr("fill", edgeValue >= target ? c.ok : c.bad);
   }
 
   /* ---------- Развёртка ---------- */

@@ -44,6 +44,12 @@
   --av3: #6f9e50;
   --av4: #2f8f5b;
 
+  /* Терминалы в городах: глобус всегда тёмный, поэтому цвета одни для обеих тем */
+  --city: #f4f1ea;
+  --city-ok: #4fd18b;
+  --city-warn: #ffb547;
+  --city-bad: #ff6b5e;
+
   color-scheme: light;
 }
 
@@ -545,3 +551,15 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
   .docs details { display: block; }
   body { background: #fff; color: #000; font-size: 11pt; }
 }
+
+/* ---------- Терминалы в городах ---------- */
+.city-dot { border-radius: 50%; background: var(--city); box-shadow: 0 0 0 1px var(--ocean); }
+.cities-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+               margin: 22px 0 6px; }
+.cities-head h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .06em;
+                  text-transform: uppercase; color: var(--muted); }
+.cities-head span { color: var(--ink-2); font-size: 13px; }
+.readout.cities td.city-ok { color: var(--ok); }
+.readout.cities td.city-warn { color: var(--warn); }
+.readout.cities td.city-bad { color: var(--bad); }
+.readout.cities.stale { opacity: .45; }

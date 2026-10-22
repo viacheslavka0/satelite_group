@@ -142,6 +142,43 @@
     }
   }
 
+  /* ================= Опорные пункты ================= */
+
+  /*
+   * Города проверяются отдельно от сетки, прямым скалярным произведением: их мало,
+   * и так каждый город считается ровно в своих координатах, а не в ближайшей ячейке.
+   */
+  const cityPoints = (App.CITIES || []).map(c => Object.assign({}, c, orbit.fromLonLat(c.lon, c.lat)));
+
+  function makeCityAccumulator() {
+    const N = cityPoints.length;
+    return { hits: new Int32Array(N), gapNow: new Int32Array(N), gapMax: new Int32Array(N) };
+  }
+
+  function accumulateCities(acc, positions, T, cosLambda) {
+    for (let i = 0; i < cityPoints.length; i++) {
+      const p = cityPoints[i];
+      let seen = false;
+      for (let j = 0; j < T; j++) {
+        if (p.x * positions[3 * j] + p.y * positions[3 * j + 1] + p.z * positions[3 * j + 2] >= cosLambda) {
+          seen = true;
+          break;
+        }
+      }
+      if (seen) { acc.hits[i]++; acc.gapNow[i] = 0; }
+      else { acc.gapNow[i]++; if (acc.gapNow[i] > acc.gapMax[i]) acc.gapMax[i] = acc.gapNow[i]; }
+    }
+  }
+
+  function summarizeCities(acc, steps, stepS) {
+    return cityPoints.map((p, i) => ({
+      name: p.name, lat: p.lat, lon: p.lon,
+      availability: acc.hits[i] / steps,
+      maxGapMin: (acc.gapMax[i] * stepS) / 60,
+      continuous: acc.hits[i] === steps
+    }));
+  }
+
   /* ================= Накопление и сводка ================= */
 
   function makeAccumulator(G, steps) {
@@ -242,6 +279,7 @@
     const positions = new Float64Array(3 * T);
     const covered = new Uint8Array(G.points.length);
     const acc = makeAccumulator(G, steps);
+    const cityAcc = makeCityAccumulator();
 
     return {
       steps,
@@ -264,11 +302,14 @@
                         latS, z, Math.cos(latS), cosLambda, lambda, covered);
           }
           accumulate(acc, covered);
+          accumulateCities(cityAcc, positions, T, cosLambda);
         }
         acc.done = until;
         return acc.done >= steps;
       },
-      result() { return summarize(G, acc, win); }
+      result() {
+        return Object.assign(summarize(G, acc, win), { cities: summarizeCities(cityAcc, steps, win.stepS) });
+      }
     };
   }
 
@@ -312,6 +353,7 @@
   App.coverage = {
     grid: grid.points,      // интерфейсу нужны только координаты точек
     gridInfo: grid,
+    cityPoints,
     buildGrid, createRun, compute, computeReference, windowByKey
   };
 })();
