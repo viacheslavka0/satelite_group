@@ -150,12 +150,13 @@
    */
   const cityPoints = (App.CITIES || []).map(c => Object.assign({}, c, orbit.fromLonLat(c.lon, c.lat)));
 
-  function makeCityAccumulator() {
+  function makeCityAccumulator(steps) {
     const N = cityPoints.length;
-    return { hits: new Int32Array(N), gapNow: new Int32Array(N), gapMax: new Int32Array(N) };
+    return { steps, hits: new Int32Array(N), gapNow: new Int32Array(N), gapMax: new Int32Array(N),
+             seen: new Uint8Array(N * steps) };   // связь в городе i на шаге k: seen[i·steps + k]
   }
 
-  function accumulateCities(acc, positions, T, cosLambda) {
+  function accumulateCities(acc, positions, T, cosLambda, k) {
     for (let i = 0; i < cityPoints.length; i++) {
       const p = cityPoints[i];
       let seen = false;
@@ -165,17 +166,40 @@
           break;
         }
       }
+      acc.seen[i * acc.steps + k] = seen ? 1 : 0;
       if (seen) { acc.hits[i]++; acc.gapNow[i] = 0; }
       else { acc.gapNow[i]++; if (acc.gapNow[i] > acc.gapMax[i]) acc.gapMax[i] = acc.gapNow[i]; }
     }
   }
 
+  /**
+   * Интервалы, на которых значение шага равно value, в минутах от начала окна.
+   * Шаг k представляет отрезок времени [k·Δt, (k+1)·Δt): так длительность интервала
+   * совпадает с тем, как считается самый долгий перерыв (число шагов × Δt).
+   */
+  function intervals(seen, offset, steps, stepS, value) {
+    const out = [];
+    let start = -1;
+    for (let k = 0; k <= steps; k++) {
+      const on = k < steps && seen[offset + k] === value;
+      if (on && start < 0) start = k;
+      if (!on && start >= 0) { out.push([(start * stepS) / 60, (k * stepS) / 60]); start = -1; }
+    }
+    return out;
+  }
+
+  /*
+   * Итог по городам. access и gaps — то, что в STK называется отчётом Access:
+   * интервалы, когда связь есть, и интервалы, когда её нет.
+   */
   function summarizeCities(acc, steps, stepS) {
     return cityPoints.map((p, i) => ({
-      name: p.name, lat: p.lat, lon: p.lon,
+      name: p.name, short: p.short, lat: p.lat, lon: p.lon,
       availability: acc.hits[i] / steps,
       maxGapMin: (acc.gapMax[i] * stepS) / 60,
-      continuous: acc.hits[i] === steps
+      continuous: acc.hits[i] === steps,
+      access: intervals(acc.seen, i * steps, steps, stepS, 1),
+      gaps: intervals(acc.seen, i * steps, steps, stepS, 0)
     }));
   }
 
@@ -279,7 +303,7 @@
     const positions = new Float64Array(3 * T);
     const covered = new Uint8Array(G.points.length);
     const acc = makeAccumulator(G, steps);
-    const cityAcc = makeCityAccumulator();
+    const cityAcc = makeCityAccumulator(steps);
 
     return {
       steps,
@@ -302,7 +326,7 @@
                         latS, z, Math.cos(latS), cosLambda, lambda, covered);
           }
           accumulate(acc, covered);
-          accumulateCities(cityAcc, positions, T, cosLambda);
+          accumulateCities(cityAcc, positions, T, cosLambda, k);
         }
         acc.done = until;
         return acc.done >= steps;
@@ -353,7 +377,7 @@
   App.coverage = {
     grid: grid.points,      // интерфейсу нужны только координаты точек
     gridInfo: grid,
-    cityPoints,
+    cityPoints, intervals,
     buildGrid, createRun, compute, computeReference, windowByKey
   };
 })();

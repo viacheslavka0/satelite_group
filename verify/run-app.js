@@ -11,6 +11,7 @@
  *   node verify/run-app.js --selftest              самопроверка приложения (19 проверок)
  *   node verify/run-app.js --convergence           проверка сходимости по каждому сценарию
  *   node verify/run-app.js --root terminal --cases-file verify/cases-terminal.json
+ *   node verify/run-app.js ... --tracks             добавить трассы спутников (если версия их умеет)
  *                                                  то же для версии с абонентским терминалом
  *
  * Скрипт — инструмент проверки, в страницу не входит. Файлы приложения исполняются
@@ -61,6 +62,7 @@ function parseArgs(argv) {
     else if (a === "--selftest") out.selftest = true;
     else if (a === "--root") out.root = argv[++i];
     else if (a === "--cases-file") out.casesFile = argv[++i];
+    else if (a === "--tracks") out.tracks = true;
     else if (a === "--convergence") out.convergence = true;
   }
   return out;
@@ -148,7 +150,13 @@ function main() {
       metrics: plain(r.metrics),
       coverage: plain(r.coverage),
       requirements: r.requirements.map(q => ({ key: q.key, value: q.value, pass: q.pass })),
-      cities: r.cities || null
+      cities: r.cities || null,
+      // трасса: по одному спутнику на плоскость, один виток с шагом T/120 (как на глобусе)
+      tracks: args.tracks && App.orbit.groundTrack ? r.sats.filter(q => q.index === 0).map(q => {
+        const T = App.orbit.periodSeconds(state.altitudeKm);
+        return { plane: q.plane, raan0: q.raan0, u0: q.u0, t0: 0, t1: T, steps: 120,
+                 points: App.orbit.groundTrack(q, state.altitudeKm, state.inclinationDeg, state.useJ2, 0, T, T / 120) };
+      }) : undefined
     };
   }
   process.stdout.write(JSON.stringify(result, null, 1) + "\n");

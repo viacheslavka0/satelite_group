@@ -444,6 +444,114 @@
       }).join("") + "</tbody>";
   }
 
+  /* ================= Связь по времени (Access) ================= */
+
+  const hhmm = minutes => {
+    const m = Math.round(minutes) % 1440;
+    return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+  };
+  const DAY_MIN = 1440;
+  const GAP_MIN_PX = 2;      // короткий перерыв на суточной шкале уже пикселя: рисуем не тоньше этого
+
+  /**
+   * Линейка суток для всех городов: полоса — связь есть, красная черта — перерыв.
+   * То же, что в STK называется Access: интервалы, когда терминал видит хотя бы один
+   * спутник выше рабочего угла места. Строка кликабельна: выбирает город для списка ниже.
+   */
+  function renderTimeline(result, selected, handlers) {
+    const host = $("timeline");
+    const cities = result && result.cities;
+    if (!cities || !cities[0] || !cities[0].access) { host.innerHTML = ""; $("accessDetail").innerHTML = ""; return; }
+
+    const W = Math.max(300, Math.round(host.getBoundingClientRect().width) || 420);
+    const labelW = Math.min(150, Math.round(W * 0.3)), right = 8, top = 6, rowH = 17, axisH = 22;
+    const H = top + cities.length * rowH + axisH;
+    const x = minutes => labelW + ((W - labelW - right) * minutes) / DAY_MIN;
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"
+                 aria-label="Связь в каждом городе по времени суток">`;
+    cities.forEach((c, i) => {
+      const y = top + i * rowH;
+      const isSel = i === selected;
+      svg += `<g class="tl-row${isSel ? " sel" : ""}" data-i="${i}">` +
+        `<rect class="tl-hit" x="0" y="${y}" width="${W}" height="${rowH}"></rect>` +
+        `<text class="tl-name" x="${labelW - 8}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(c.short || c.name)}</text>` +
+        `<rect class="tl-track" x="${x(0)}" y="${y + 4}" width="${x(DAY_MIN) - x(0)}" height="${rowH - 8}"></rect>`;
+      for (const [from, to] of c.access) {
+        svg += `<rect class="tl-on" x="${x(from)}" y="${y + 4}" width="${Math.max(0.5, x(to) - x(from))}" height="${rowH - 8}"></rect>`;
+      }
+      for (const [from, to] of c.gaps) {
+        const w = Math.max(GAP_MIN_PX, x(to) - x(from));
+        svg += `<rect class="tl-off" x="${Math.min(x(from), x(DAY_MIN) - w)}" y="${y + 3}" width="${w}" height="${rowH - 6}"></rect>`;
+      }
+      svg += `</g>`;
+    });
+    const axisY = top + cities.length * rowH + 4;
+    for (let h = 0; h <= 24; h += 6) {
+      svg += `<line class="tl-tick" x1="${x(h * 60)}" x2="${x(h * 60)}" y1="${top}" y2="${axisY}"></line>` +
+             `<text class="tl-axis" x="${x(h * 60)}" y="${axisY + 13}" text-anchor="${h === 0 ? "start" : h === 24 ? "end" : "middle"}">${h} ч</text>`;
+    }
+    svg += `<line class="tl-now" id="tlNow" x1="${x(0)}" x2="${x(0)}" y1="${top - 2}" y2="${axisY}"></line></svg>`;
+
+    host.innerHTML = svg +
+      `<p class="tl-note">Зелёным — связь есть, красным — перерыв. Короткие перерывы нарисованы не тоньше ${GAP_MIN_PX} пикселей, иначе их не видно. Белая черта — время на глобусе.</p>`;
+    host.dataset.labelW = labelW;
+    host.dataset.width = W;
+    host.querySelectorAll(".tl-row").forEach(g =>
+      g.addEventListener("click", () => handlers.select(Number(g.dataset.i))));
+
+    renderAccessDetail(cities[selected] || cities[0], handlers);
+  }
+
+  /** Двигает отметку текущего времени глобуса по линейке, не перерисовывая её. */
+  function moveTimelineMarker(tSec) {
+    const host = $("timeline"), line = $("tlNow");
+    if (!line) return;
+    const labelW = Number(host.dataset.labelW), W = Number(host.dataset.width);
+    const minutes = ((tSec / 60) % DAY_MIN + DAY_MIN) % DAY_MIN;
+    const xx = labelW + ((W - labelW - 8) * minutes) / DAY_MIN;
+    line.setAttribute("x1", xx);
+    line.setAttribute("x2", xx);
+  }
+
+  /**
+   * Отчёт по одному городу, как Access report в STK: сводка и перерывы по времени.
+   * Кнопка «Показать» ставит глобус на начало перерыва: видно, почему связи нет.
+   */
+  function renderAccessDetail(city, handlers) {
+    const host = $("accessDetail");
+    if (!city) { host.innerHTML = ""; return; }
+    const off = city.gaps.reduce((a, [f, t]) => a + t - f, 0);
+    let summary;
+    if (city.continuous) summary = "Связь весь день без перерывов.";
+    else if (city.availability === 0) summary = "Связи нет весь день: ни один спутник не поднимается выше рабочего угла места.";
+    else summary = `Связь ${f.num(Math.floor(city.availability * 1000) / 10, 1)} % суток. ` +
+      `Перерывов: ${city.gaps.length}, самый долгий ${f.minutes(city.maxGapMin, false)}, ` +
+      `всего без связи ${f.minutes(off, false)}.`;
+
+    const LIMIT = 12;
+    const showAll = host.dataset.all === city.name;
+    const rows = (showAll ? city.gaps : city.gaps.slice(0, LIMIT)).map(([from, to], k) =>
+      `<tr><td class="n">${k + 1}</td><td class="n">${hhmm(from)}</td><td class="n">${hhmm(to)}</td>` +
+      `<td class="n">${f.minutes(to - from, false)}</td>` +
+      `<td><button type="button" class="tl-go" data-t="${from}">Показать</button></td></tr>`).join("");
+    const more = city.gaps.length > LIMIT
+      ? `<button type="button" class="tl-more">${showAll ? "Свернуть" : "Показать все " + city.gaps.length}</button>` : "";
+
+    host.innerHTML = `<h4>${esc(city.name)}</h4><p>${summary}</p>` +
+      (city.gaps.length && city.availability > 0
+        ? `<table class="readout conv access-table"><thead><tr><th class="n">№</th><th class="n">Начало</th>` +
+          `<th class="n">Конец</th><th class="n">Длится</th><th></th></tr></thead><tbody>${rows}</tbody></table>${more}`
+        : "");
+    host.querySelectorAll(".tl-go").forEach(b =>
+      b.addEventListener("click", () => handlers.goto(Number(b.dataset.t))));
+    const m = host.querySelector(".tl-more");
+    if (m) m.addEventListener("click", () => {
+      host.dataset.all = showAll ? "" : city.name;
+      renderAccessDetail(city, handlers);
+    });
+  }
+
   /** Легенда карты: шкала доступности и обозначения слоёв. */
   function renderScale() {
     const steps = App.globe.AVAILABILITY_STEPS
@@ -452,7 +560,8 @@
       `<span class="scale-ramp"><span>связь всё время</span>${steps}<span>связи нет</span></span>` +
       `<span class="scale-key"><i style="background:var(--sat)"></i>спутник</span>` +
       `<span class="scale-key"><i style="background:var(--foot)"></i>рабочая зона</span>` +
-      `<span class="scale-key"><i class="city-dot"></i>терминал в городе</span>`;
+      `<span class="scale-key"><i class="city-dot"></i>терминал в городе</span>` +
+      `<span class="scale-key"><i class="track-key"></i>трасса спутника</span>`;
   }
 
   /* ================= Лист формул ================= */
@@ -774,7 +883,8 @@
     buildControls, syncControls, updatePhasingLimit, buildPresets, markPreset,
     buildSegmentedInto, syncSegmentedInto,
     renderRequirements, setCoverageBusy, renderBestNote, renderOrbitReadout, renderLinkReadout,
-    renderBudget, renderCities, renderScale, renderFormulas, renderSelftest, renderLinkFacts,
+    renderBudget, renderCities, renderTimeline, moveTimelineMarker, renderScale, renderFormulas,
+    renderSelftest, renderLinkFacts,
     renderConvergence, renderConvergenceProgress,
     renderBenchVars, renderBenchResult, renderBenchLog, renderCheckpoints,
     buildSweepSelectors, renderSweepTable, renderJournal, toast, esc

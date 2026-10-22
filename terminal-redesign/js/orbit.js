@@ -132,6 +132,25 @@
     }
   }
 
+  /**
+   * Трасса спутника — подспутниковые точки на отрезке времени [tFrom, tTo] с шагом stepS, с.
+   * То, что в STK называется Ground Track. Возвращает [[долгота, широта], …] в градусах.
+   * Земля под орбитой поворачивается, поэтому за виток трасса сдвигается к западу
+   * на (ω⊕ − Ω̇)·T: для 550 км это около 24°.
+   */
+  function groundTrack(sat, altitudeKm, inclinationDeg, useJ2, tFrom, tTo, stepS) {
+    const out = [];
+    const pos = new Float64Array(3);
+    const one = [sat];
+    const n = Math.max(1, Math.round((tTo - tFrom) / stepS));
+    for (let k = 0; k <= n; k++) {
+      const t = tFrom + ((tTo - tFrom) * k) / n;
+      positionsAt(one, t, altitudeKm, inclinationDeg, pos, useJ2);
+      out.push(toLonLat(pos[0], pos[1], pos[2]));
+    }
+    return out;
+  }
+
   /** Единичный вектор → [долгота, широта] в градусах. */
   function toLonLat(x, y, z) {
     const lat = Math.asin(Math.max(-1, Math.min(1, z))) / DEG;
@@ -147,6 +166,6 @@
 
   App.orbit = {
     meanMotion, periodSeconds, orbitalSpeed, nodalRegressionRadS,
-    footprintAngle, footprintRadiusKm, buildWalker, positionsAt, toLonLat, fromLonLat
+    footprintAngle, footprintRadiusKm, buildWalker, positionsAt, groundTrack, toLonLat, fromLonLat
   };
 })();

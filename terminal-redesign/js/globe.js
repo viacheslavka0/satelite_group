@@ -16,7 +16,8 @@
   const colors = {};
   let positions = new Float64Array(0);
 
-  const layers = { footprints: true, availability: true };
+  const layers = { footprints: true, availability: true, tracks: true };
+  const TRACK_MAX_PLANES = 24;   // больше трасс на одном глобусе уже не различить
   let fractions = null;   // доля времени со связью по точкам сетки, приходит из расчёта
   let cityStats = null;   // связь в опорных пунктах, приходит из расчёта
 
@@ -24,7 +25,7 @@
   function readColors() {
     const cs = getComputedStyle(document.documentElement);
     ["ocean", "land", "rus", "border", "grat", "foot", "sat", "none",
-     "av0", "av1", "av2", "av3", "av4", "city", "city-ok", "city-warn", "city-bad"].forEach(k => {
+     "av0", "av1", "av2", "av3", "av4", "city", "city-ok", "city-warn", "city-bad", "track"].forEach(k => {
       colors[k] = cs.getPropertyValue("--" + k).trim();
     });
     colors.ramp = [colors.av0, colors.av1, colors.av2, colors.av3, colors.av4];
@@ -171,6 +172,7 @@
       ctx.globalAlpha = 1;
     }
 
+    if (layers.tracks) drawTracks(sats, state, t);
     drawCities(c);
 
     // Спутники в подспутниковых точках.
@@ -184,6 +186,31 @@
       ctx.arc(q[0], q[1], satRadius, 0, 2 * Math.PI);
       ctx.fill();
     }
+  }
+
+  /**
+   * Трассы: по одному спутнику на плоскость, на один виток вокруг текущего момента.
+   * Пройденная половина бледнее, будущая ярче — как «хвост» и «след впереди» в STK.
+   * Сами точки трассы считает orbit.groundTrack; здесь только выбор спутников и рисование.
+   */
+  function drawTracks(sats, state, t) {
+    const leaders = sats.filter(s => s.index === 0);
+    if (!leaders.length) return;
+    const every = Math.ceil(leaders.length / TRACK_MAX_PLANES);
+    const T = App.orbit.periodSeconds(state.altitudeKm);
+    const step = T / 120;
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = colors.track;
+    leaders.forEach((sat, k) => {
+      if (k % every) return;
+      const past = App.orbit.groundTrack(sat, state.altitudeKm, state.inclinationDeg, state.useJ2, t - T / 2, t, step);
+      const next = App.orbit.groundTrack(sat, state.altitudeKm, state.inclinationDeg, state.useJ2, t, t + T / 2, step);
+      ctx.globalAlpha = 0.28;
+      ctx.beginPath(); path({ type: "LineString", coordinates: past }); ctx.stroke();
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath(); path({ type: "LineString", coordinates: next }); ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
   }
 
   /**

@@ -80,6 +80,7 @@
             <div class="layers">
               <label class="opt opt-sm"><input type="checkbox" id="layFoot" checked /><span>Рабочие зоны</span></label>
               <label class="opt opt-sm"><input type="checkbox" id="layGrid" checked /><span>Доступность</span></label>
+              <label class="opt opt-sm"><input type="checkbox" id="layTrack" checked /><span>Трассы</span></label>
             </div>
           </div>
           <div class="scale" id="scale" aria-hidden="true"></div>
@@ -127,7 +128,8 @@
                     в городах, от Калининграда до Анадыря.
                     <span class="ask">Предскажите: какое наклонение нужно, чтобы связь была в Диксоне на 73,5° с. ш.?</span></li>
                 <li><b>Больше спутников.</b> Связь есть везде, но с перерывами. Сравните два способа:
-                    удвоить спутники в плоскости или удвоить число плоскостей.
+                    удвоить спутники в плоскости или удвоить число плоскостей. На вкладке «Итоги» видно,
+                    когда именно у каждого города перерывы, а кнопка «Показать» ставит глобус на этот момент.
                     <span class="ask">Предскажите: что поможет сильнее?</span></li>
                 <li><b>Увеличьте зону.</b> Даже 144 спутников мало для непрерывной связи. Опустите
                     минимальный угол места, найдите, где задание выполняется, и уменьшайте число спутников.
@@ -161,6 +163,8 @@
               <h3>Терминалы в городах</h3>
               <span id="citySummary" aria-live="polite"></span>
             </div>
+            <div class="timeline" id="timeline" aria-label="Связь в городах по времени за сутки"></div>
+            <div class="access" id="accessDetail" aria-live="polite"></div>
             <table class="readout conv cities" id="cityTable"></table>
             <details class="more-numbers">
               <summary>Все числа орбиты и покрытия</summary>

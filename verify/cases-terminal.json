@@ -3,5 +3,9 @@
   { "id": "rain3", "title": "По умолчанию, дождь 3 дБ в зените", "preset": null, "set": { "rainZenithDb": 3 } },
   { "id": "high-low", "title": "1200 км, угол места 5°, плоская антенна", "preset": null,
     "set": { "altitudeKm": 1200, "minElevationDeg": 5 } },
-  { "id": "oneweb", "title": "Пресет «Похожа на OneWeb»", "preset": "oneweb", "set": {} }
+  { "id": "oneweb", "title": "Пресет «Похожа на OneWeb»", "preset": "oneweb", "set": {} },
+  { "id": "tour-72", "title": "Маршрут для методиста: 550 км, 70°, 9×8, F=3, ε = 10°", "preset": null,
+    "set": { "inclinationDeg": 70, "planes": 9, "satsPerPlane": 8, "phasing": 3, "minElevationDeg": 10 } },
+  { "id": "tour-rain", "title": "То же в дождь 3 дБ: перерывы в половине городов", "preset": null,
+    "set": { "inclinationDeg": 70, "planes": 9, "satsPerPlane": 8, "phasing": 3, "minElevationDeg": 10, "rainZenithDb": 3 } }
 ]

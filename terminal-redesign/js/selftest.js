@@ -224,6 +224,50 @@
         "Проверка обосновывает поиск делением отрезка в minWorkingElevation.");
     }
 
+    // Трасса спутника: подспутниковая точка не уходит севернее наклонения и доходит до него.
+    {
+      const sat = orbit.buildWalker(1, 1, 0, "delta")[0];
+      const T = orbit.periodSeconds(550);
+      const track = orbit.groundTrack(sat, 550, 53, true, 0, T, 10);
+      const maxLat = Math.max(...track.map(q => Math.abs(q[1])));
+      check("Предельный случай", "Трасса: наибольшая широта равна наклонению",
+        53, maxLat, 0.01, "°", "Один виток на 550 км, наклонение 53°, отсчёт каждые 10 с.");
+    }
+
+    // Сдвиг трассы за виток. Спутник стартует в восходящем узле; через период он снова
+    // в узле, а Земля под ним повернулась: долгота узла сместилась на (Ω̇ − ω⊕)·T.
+    {
+      const sat = orbit.buildWalker(1, 1, 0, "delta")[0];
+      const T = orbit.periodSeconds(550);
+      const [start, end] = orbit.groundTrack(sat, 550, 53, true, 0, T, T);
+      const wrap = d => ((d + 540) % 360) - 180;
+      const expected = wrap((orbit.nodalRegressionRadS(550, 53) - C.EARTH_ROTATION_RAD_S) * T / DEG);
+      check("Согласованность", "Трасса: сдвиг к западу за виток",
+        expected, wrap(end[0] - start[0]), 1e-6, "°",
+        "Для 550 км около −24°: за виток Земля поворачивается под орбитой.");
+    }
+
+    // Связь по времени (Access): интервалы связи и перерывов покрывают окно без наложений
+    // и сходятся с долей времени и самым долгим перерывом, посчитанными отдельно.
+    {
+      const s = Object.assign({}, App.state, App.PRESETS[1].values, { window: "short" });
+      const sats = orbit.buildWalker(s.planes, s.satsPerPlane, s.phasing, s.pattern);
+      const cov = App.coverage.compute(sats, s);
+      let worst = 0;
+      for (const c of cov.cities) {
+        const all = c.access.map(x => [...x, 1]).concat(c.gaps.map(x => [...x, 0])).sort((p, q) => p[0] - q[0]);
+        let cursor = 0;
+        for (const [from, to] of all) { worst = Math.max(worst, Math.abs(from - cursor)); cursor = to; }
+        worst = Math.max(worst, Math.abs(cursor - cov.windowMin));
+        const on = c.access.reduce((acc, [from, to]) => acc + to - from, 0);
+        worst = Math.max(worst, Math.abs(on / cov.windowMin - c.availability) * cov.windowMin);
+        const longest = c.gaps.reduce((m, [from, to]) => Math.max(m, to - from), 0);
+        worst = Math.max(worst, Math.abs(longest - c.maxGapMin));
+      }
+      check("Согласованность", "Связь по времени: интервалы против доли времени и перерыва",
+        0, worst, 1e-9, "мин", "16 городов, пресет «Похожа на Iridium», окно 3 ч.");
+    }
+
     // Плоская антенна, у которой спутник ровно в зените, ничего не теряет на отклонении луча.
     check("Предельный случай", "Плоская антенна в зените: потери на отклонение",
       0, link.scanLossDb({ termAntenna: "flat" }, 90), 1e-12, "дБ", "Луч смотрит по нормали к антенне.");

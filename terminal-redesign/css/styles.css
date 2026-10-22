@@ -62,6 +62,7 @@
   --city-ok: #47d7ac;
   --city-warn: #f2b54b;
   --city-bad: #ff6b61;
+  --track: #9fc0ff;          /* трассы спутников на глобусе */
 
   --font-text: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Unbounded", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -327,6 +328,34 @@ details.more-numbers { box-shadow: 0 -1px 0 var(--line); }
 .scale-key { display: inline-flex; align-items: center; gap: 6px; }
 .scale-key i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .city-dot { background: var(--city); box-shadow: 0 0 0 2px var(--ocean); }
+.scale-key i.track-key { width: 16px; height: 2px; border-radius: 1px; background: var(--track); }
+
+/* ---------- Связь по времени (линейка суток и отчёт по городу) ---------- */
+.timeline svg { display: block; width: 100%; height: auto; overflow: visible; }
+.timeline .tl-row { cursor: pointer; }
+.timeline .tl-hit { fill: transparent; }
+.timeline .tl-row:hover .tl-hit { fill: rgba(229, 236, 249, 0.04); }
+.timeline .tl-row.sel .tl-hit { fill: rgba(101, 157, 252, 0.12); }
+.timeline .tl-name { fill: var(--text-2); font-size: 11.5px; font-family: var(--font-text); }
+.timeline .tl-row.sel .tl-name { fill: var(--text); font-weight: 700; }
+.timeline .tl-track { fill: rgba(229, 236, 249, 0.06); }
+.timeline .tl-on { fill: var(--ok); opacity: 0.8; }
+.timeline .tl-off { fill: var(--bad); }
+.timeline .tl-tick { stroke: rgba(229, 236, 249, 0.08); stroke-width: 1; }
+.timeline .tl-axis { fill: var(--text-3); font-size: 11px; font-family: var(--font-text); }
+.timeline .tl-now { stroke: var(--pale); stroke-width: 1.5; }
+.tl-note { margin: 6px 0 0; font-size: 12px; color: var(--text-3); }
+
+.access { padding: 14px; border-radius: 12px; background: var(--surface-2); }
+.access h4 { margin: 0 0 4px; font-size: 14px; }
+.access p { margin: 0; font-size: 13px; color: var(--text-2); }
+.access .access-table { margin-top: 10px; }
+.tl-go, .tl-more {
+  font: inherit; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: transparent; color: var(--text-2); cursor: pointer;
+}
+.tl-go:hover, .tl-more:hover { color: var(--text); border-color: var(--blue); }
+.tl-more { margin-top: 8px; }
 
 /* ---------- Техническое задание ---------- */
 .tz {

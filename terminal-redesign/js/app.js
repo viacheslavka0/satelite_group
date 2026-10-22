@@ -22,6 +22,8 @@
   let recomputeTimer = null;
 
   let simTime = 0, speed = 600, playing = true, lastFrame = null;
+  let setPlaying = () => {};       // задаётся в setupGlobeBar
+  let selectedCityName = null;     // город, по которому показан отчёт о перерывах
   let currentView = "Task";
   let lastSweep = null;
 
@@ -90,6 +92,7 @@
       App.ui.renderBestNote(App.session.best(), result.metrics.satCount);
       App.ui.renderOrbitReadout(result);
       App.ui.renderCities(result);
+      renderTimeline();
       if ($("detFormulas").open) App.ui.renderFormulas(result);
       if (!playing) drawGlobe();
     }
@@ -129,7 +132,12 @@
 
   function frame(ts) {
     if (lastFrame !== null && playing) simTime += ((ts - lastFrame) / 1000) * speed;
+    // Глобус крутит те же сутки, по которым посчитано покрытие: так отметка
+    // на линейке времени всегда совпадает с картинкой.
+    const day = App.coverage.windowByKey(state.window).durationS;
+    if (simTime >= day) simTime %= day;
     lastFrame = ts;
+    if (currentView === "Summary") App.ui.moveTimelineMarker(simTime);
     advanceCoverage();
     if (shouldDraw(ts)) drawGlobe();
     requestAnimationFrame(frame);
@@ -149,6 +157,7 @@
       $("view" + v).hidden = !selected;
     });
     if (name === "Link") App.chart.drawMargin("#chart", state);
+    if (name === "Summary") renderTimeline();
     if (name === "Sweep" && lastSweep) App.chart.drawSweep("#sweepChart", lastSweep, state[lastSweep.key]);
   }
 
@@ -170,11 +179,38 @@
     });
   }
 
+  /* ================= Связь по времени ================= */
+
+  /*
+   * Линейка суток по городам и отчёт о перерывах выбранного города. По умолчанию
+   * выбран город с самым долгим перерывом: показываем сразу самое проблемное место.
+   */
+  function renderTimeline() {
+    if (!result || !result.cities) return;
+    const cities = result.cities;
+    let index = cities.findIndex(c => c.name === selectedCityName);
+    if (index < 0) {
+      index = 0;
+      cities.forEach((c, i) => { if (c.maxGapMin > cities[index].maxGapMin) index = i; });
+    }
+    App.ui.renderTimeline(result, index, {
+      select: i => { selectedCityName = cities[i].name; renderTimeline(); },
+      goto: minutes => {
+        simTime = minutes * 60;
+        setPlaying(false);
+        drawGlobe();
+        App.ui.moveTimelineMarker(simTime);
+        App.ui.toast("Глобус остановлен на начале перерыва: " + cities[index].name);
+      }
+    });
+    App.ui.moveTimelineMarker(simTime);
+  }
+
   /* ================= Панель под глобусом ================= */
 
   function setupGlobeBar() {
     const play = $("play");
-    const setPlaying = on => {
+    setPlaying = on => {
       playing = on;
       play.textContent = on ? "Пауза" : "Пуск";
       play.setAttribute("aria-pressed", String(on));
@@ -193,6 +229,7 @@
     };
     layer("layFoot", "footprints");
     layer("layGrid", "availability");
+    layer("layTrack", "tracks");
 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPlaying(false);
   }
@@ -558,6 +595,7 @@
 
     window.addEventListener("resize", () => {
       if (App.globe.resize()) drawGlobe();
+      if (currentView === "Summary") renderTimeline();
       App.chart.drawMargin("#chart", state);
       if (lastSweep) App.chart.drawSweep("#sweepChart", lastSweep, state[lastSweep.key]);
     });
