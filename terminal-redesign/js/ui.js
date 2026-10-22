@@ -31,16 +31,46 @@
 
   /* ================= Органы управления ================= */
 
+  /*
+   * Органы управления делятся по назначению (поле level в config.js):
+   * без level — на виду всегда; "more" — в свёрнутом блоке «Дополнительно» в конце;
+   * "expert" — только в режиме эксперта (класс expert-only, правило в styles.css).
+   */
   function buildControls(hostId, definitions, onChange) {
     const host = $(hostId);
     host.innerHTML = "";
+    let more = null;
     definitions.forEach(def => {
       const wrap = document.createElement("div");
-      wrap.className = "ctrl";
+      wrap.className = "ctrl" + (def.level === "expert" ? " expert-only" : "");
       if (def.type === "segmented") buildSegmentedControl(wrap, def, onChange);
       else buildRange(wrap, def, onChange);
-      host.appendChild(wrap);
+      if (def.level === "more") {
+        if (!more) {
+          more = document.createElement("details");
+          more.className = "more";
+          more.innerHTML = "<summary>Дополнительно</summary>";
+        }
+        more.appendChild(wrap);
+      } else {
+        host.appendChild(wrap);
+      }
     });
+    if (more) host.appendChild(more);
+  }
+
+  /**
+   * Параметры линии, которые студент не двигает, — одной строкой со значениями.
+   * Берутся из текущего состояния: если эксперт их поменял, здесь видно новые числа.
+   */
+  function renderLinkFacts(state) {
+    const host = $("linkFacts");
+    if (!host) return;
+    const facts = App.CONTROLS_LINK.filter(c => c.level === "expert").map(c => {
+      const v = state[c.key];
+      return `<li><span>${c.label}</span><b>${f.num(v, c.step < 1 ? 1 : 0)}\u2009${c.unit}</b></li>`;
+    }).join("");
+    host.innerHTML = `<p>Остальное взято из открытого отчёта 3GPP TR 38.821:</p><ul>${facts}</ul>`;
   }
 
   /**
@@ -744,7 +774,7 @@
     buildControls, syncControls, updatePhasingLimit, buildPresets, markPreset,
     buildSegmentedInto, syncSegmentedInto,
     renderRequirements, setCoverageBusy, renderBestNote, renderOrbitReadout, renderLinkReadout,
-    renderBudget, renderCities, renderScale, renderFormulas, renderSelftest,
+    renderBudget, renderCities, renderScale, renderFormulas, renderSelftest, renderLinkFacts,
     renderConvergence, renderConvergenceProgress,
     renderBenchVars, renderBenchResult, renderBenchLog, renderCheckpoints,
     buildSweepSelectors, renderSweepTable, renderJournal, toast, esc

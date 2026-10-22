@@ -37,6 +37,7 @@
     App.ui.renderBudget(result);
     App.chart.drawMargin("#chart", state);
     App.ui.markPreset(state);
+    App.ui.renderLinkFacts(state);
     if ($("detFormulas").open) App.ui.renderFormulas(result);
     refreshBench();
     App.session.writeHash(state);
@@ -159,7 +160,10 @@
         const delta = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (!delta) return;
         e.preventDefault();
-        const next = VIEWS[(i + delta + VIEWS.length) % VIEWS.length];
+        // Стрелки перескакивают вкладки, скрытые вне режима эксперта.
+        const shown = VIEWS.filter(v => $("tab" + v).offsetParent !== null);
+        const at = shown.indexOf(v);
+        const next = shown[(at + delta + shown.length) % shown.length];
         showView(next);
         $("tab" + next).focus();
       });
@@ -206,6 +210,36 @@
       "полный оборот Земли под группировкой. Более короткое окно систематически занижает " +
       "перерывы, поэтому выбора здесь нет. Насколько ответ зависит от шага и сетки, " +
       "показывает проверка сходимости.";
+  }
+
+  /* ================= Режим эксперта ================= */
+
+  /*
+   * Студент видит только то, что нужно на занятии. Режим эксперта возвращает всё:
+   * параметры линии, учёт J₂, прогнозы, строку вычислений, проверку модели, выгрузку.
+   * Включается кнопкой внизу левой колонки или адресом с ?expert. Состояние держится
+   * в адресе, а не в хранилище браузера: компьютер аудитории не останется в режиме
+   * эксперта для следующего студента.
+   */
+  function setExpert(on) {
+    document.body.classList.toggle("expert", on);
+    const button = $("modeToggle");
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "Выключить режим эксперта" : "Режим эксперта";
+    try {
+      const url = new URL(location.href);
+      if (on) url.searchParams.set("expert", "1"); else url.searchParams.delete("expert");
+      history.replaceState(null, "", url.toString());
+    } catch (e) { /* на file:// браузер может запретить replaceState — не беда */ }
+    if ($("tab" + currentView).offsetParent === null) showView("Task");
+    App.chart.drawMargin("#chart", state);
+  }
+
+  function setupMode() {
+    let on = false;
+    try { on = new URLSearchParams(location.search).has("expert"); } catch (e) { on = false; }
+    $("modeToggle").addEventListener("click", () => setExpert(!document.body.classList.contains("expert")));
+    setExpert(on);
   }
 
   /* ================= Действия в шапке ================= */
@@ -287,7 +321,7 @@
 
     $("sweepCsv").addEventListener("click", () => {
       if (!lastSweep) return;
-      App.session.download("развёртка-" + lastSweep.key + ".csv", App.sweep.toCsv(lastSweep));
+      App.session.download("зависимость-" + lastSweep.key + ".csv", App.sweep.toCsv(lastSweep));
       App.ui.toast("Таблица сохранена");
     });
   }
@@ -513,6 +547,7 @@
     setupCheckpoints();
     setupJournal();
     setupSelftest();
+    setupMode();
 
     App.globe.init($("globe"), () => { if (!playing) drawGlobe(); });
     // Колонка глобуса меняет размер не только с окном: следим за ней самой.
