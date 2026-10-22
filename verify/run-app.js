@@ -10,6 +10,8 @@
  *   node verify/run-app.js --no-coverage           без покрытия
  *   node verify/run-app.js --selftest              самопроверка приложения (19 проверок)
  *   node verify/run-app.js --convergence           проверка сходимости по каждому сценарию
+ *   node verify/run-app.js --root terminal --cases-file verify/cases-terminal.json
+ *                                                  то же для версии с абонентским терминалом
  *
  * Скрипт — инструмент проверки, в страницу не входит. Файлы приложения исполняются
  * через vm.runInThisContext, как их исполнил бы браузер; само приложение eval не использует.
@@ -20,7 +22,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-const ROOT = path.resolve(__dirname, "..");
+const DEFAULT_ROOT = path.resolve(__dirname, "..");
 
 /* Файлы расчётной части в порядке index.html. Интерфейсные (globe, chart, ui, app) не нужны. */
 const FILES = [
@@ -37,24 +39,28 @@ const FILES = [
   "js/sweep.js"
 ];
 
-function loadApp() {
+/* root — папка версии: корень проекта или terminal/ (вариант с абонентским терминалом). */
+function loadApp(root) {
+  const base = root ? path.resolve(root) : DEFAULT_ROOT;
   globalThis.window = globalThis;
   globalThis.self = globalThis;
   for (const f of FILES) {
-    const file = path.join(ROOT, f);
+    const file = path.join(base, f);
     vm.runInThisContext(fs.readFileSync(file, "utf8"), { filename: file });
   }
   return globalThis.App;
 }
 
 function parseArgs(argv) {
-  const out = { sets: [], cases: [], coverage: true };
+  const out = { sets: [], cases: [], coverage: true, root: null, casesFile: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--set") out.sets.push(argv[++i]);
     else if (a === "--case") out.cases.push(argv[++i]);
     else if (a === "--no-coverage") out.coverage = false;
     else if (a === "--selftest") out.selftest = true;
+    else if (a === "--root") out.root = argv[++i];
+    else if (a === "--cases-file") out.casesFile = argv[++i];
     else if (a === "--convergence") out.convergence = true;
   }
   return out;
@@ -90,8 +96,8 @@ function printConvergence(App, name, state) {
     `G99 ${d.gapP99Min} мин\n`);
 }
 
-function buildCases(App, sets) {
-  const list = JSON.parse(fs.readFileSync(path.join(__dirname, "cases.json"), "utf8"));
+function buildCases(App, sets, casesFile) {
+  const list = JSON.parse(fs.readFileSync(casesFile || path.join(__dirname, "cases.json"), "utf8"));
   const cases = {};
   for (const c of list) {
     const preset = c.preset ? App.PRESETS.find(p => p.id === c.preset) : null;
@@ -100,7 +106,7 @@ function buildCases(App, sets) {
   for (const c of Object.values(cases)) {
     for (const kv of sets) {
       const [k, v] = kv.split("=");
-      c[k] = k === "pattern" ? v : Number(v);
+      c[k] = isFinite(Number(v)) ? Number(v) : v;
     }
   }
   return cases;
@@ -117,12 +123,12 @@ function plain(obj) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  const App = loadApp();
+  const App = loadApp(args.root);
   if (args.selftest) {
     process.exitCode = printSelftest(App) ? 0 : 1;
     return;
   }
-  let cases = buildCases(App, args.sets);
+  let cases = buildCases(App, args.sets, args.casesFile);
   if (args.cases.length) cases = Object.fromEntries(Object.entries(cases).filter(([k]) => args.cases.includes(k)));
   if (args.convergence) {
     for (const [name, state] of Object.entries(cases)) printConvergence(App, name, state);
@@ -141,7 +147,8 @@ function main() {
       edge: plain(r.edge),
       metrics: plain(r.metrics),
       coverage: plain(r.coverage),
-      requirements: r.requirements.map(q => ({ key: q.key, value: q.value, pass: q.pass }))
+      requirements: r.requirements.map(q => ({ key: q.key, value: q.value, pass: q.pass })),
+      cities: r.cities || null
     };
   }
   process.stdout.write(JSON.stringify(result, null, 1) + "\n");

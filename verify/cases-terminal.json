@@ -1,0 +1,7 @@
+[
+  { "id": "default", "title": "Значения по умолчанию (терминал)", "preset": null, "set": {} },
+  { "id": "rain3", "title": "По умолчанию, дождь 3 дБ в зените", "preset": null, "set": { "rainZenithDb": 3 } },
+  { "id": "high-low", "title": "1200 км, угол места 5°, плоская антенна", "preset": null,
+    "set": { "altitudeKm": 1200, "minElevationDeg": 5 } },
+  { "id": "oneweb", "title": "Пресет «Похожа на OneWeb»", "preset": "oneweb", "set": {} }
+]

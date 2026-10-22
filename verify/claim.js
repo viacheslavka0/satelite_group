@@ -7,6 +7,7 @@
  *   node verify/claim.js --gain 30                    поиск минимума при 30 дБи
  *   node verify/claim.js --gain 38 --alts 600,800     только заданные высоты
  *   node verify/claim.js --gain 30 --set bandwidthKHz=360
+ *   node verify/claim.js --root terminal --set rainZenithDb=3   версия с терминалом
  *   node verify/claim.js --gain 30 --robust           ТЗ должно выполняться и при вдвое
  *                                                     более мелких сетке и шаге по времени
  *
@@ -24,10 +25,11 @@
 "use strict";
 
 const { loadApp } = require("./run-app.js");
-const App = loadApp();
+const rootArg = process.argv.indexOf("--root");
+const App = loadApp(rootArg >= 0 ? process.argv[rootArg + 1] : undefined);
 
 function parseArgs(argv) {
-  const out = { gain: 30, alts: null, sets: [], json: false, maxP: 30, robust: false };
+  const out = { gain: null, alts: null, sets: [], json: false, maxP: 30, robust: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--gain") out.gain = Number(argv[++i]);
@@ -40,13 +42,15 @@ function parseArgs(argv) {
   return out;
 }
 
-const EDGE_REQ = App.REQUIREMENTS.find(r => r.key === "edgeMarginDb").target;
+/* Пункты ТЗ, которые зависят только от линии, а не от покрытия (запас или скорость на краю). */
+const COVERAGE_KEYS = ["continuousShare", "gapP99Min"];
 
-/** Наименьший целый угол места из диапазона ползунка, при котором запас на краю ≥ порога ТЗ. */
+/** Наименьший целый угол места из диапазона ползунка, при котором выполнены пункты ТЗ по линии. */
 function bestElevation(state, h) {
   const ctrl = App.CONTROLS_ORBIT.find(c => c.key === "minElevationDeg");
   for (let e = ctrl.min; e <= ctrl.max; e++) {
-    if (App.link.uplink(state, h, e).marginDb >= EDGE_REQ) return e;
+    const r = App.model.solve(Object.assign({}, state, { altitudeKm: h, minElevationDeg: e }), { skipCoverage: true });
+    if (r.requirements.filter(q => !COVERAGE_KEYS.includes(q.key)).every(q => q.pass)) return e;
   }
   return null;
 }
@@ -137,10 +141,10 @@ function searchAltitude(base, h, maxP) {
 function main() {
   const args = parseArgs(process.argv.slice(2));
   ROBUST = args.robust;
-  const base = Object.assign({}, App.DEFAULT_STATE, { satGainDbi: args.gain });
+  const base = Object.assign({}, App.DEFAULT_STATE, args.gain !== null ? { satGainDbi: args.gain } : {});
   for (const kv of args.sets) {
     const [k, v] = kv.split("=");
-    base[k] = k === "pattern" ? v : Number(v);
+    base[k] = isFinite(Number(v)) ? Number(v) : v;
   }
   const alts = args.alts || [300, 350, 400, 450, 500, 550, 600, 700, 800, 900, 1000, 1100, 1200, 1400];
   const t0 = Date.now();
