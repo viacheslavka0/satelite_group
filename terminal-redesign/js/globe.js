@@ -30,11 +30,14 @@
     colors.ramp = [colors.av0, colors.av1, colors.av2, colors.av3, colors.av4];
   }
 
+  /** Глобус вписывается в свою колонку целиком: по меньшей из ширины и высоты. */
   function resize() {
     const box = canvas.parentElement;
-    const available = box.clientWidth;
+    const available = Math.min(box.clientWidth, box.clientHeight || box.clientWidth) - 8;
     if (available <= 0) return false;
-    size = Math.max(280, Math.min(available, 660));
+    const next = Math.max(220, Math.min(available, 860));
+    if (Math.abs(next - size) < 1 && canvas.width === Math.round(size * dpr)) return false;
+    size = next;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
@@ -207,13 +210,17 @@
       ctx.lineWidth = 1.2;
       ctx.strokeStyle = colors.ocean;
       ctx.stroke();
+      // На маленьком глобусе подписи налезают друг на друга: там только точки,
+      // а названия есть в таблице «Итоги».
+      if (size < 560) return;
       // подпись с тёмной обводкой, чтобы читалась поверх любой заливки
-      const x = city.labelLeft ? q[0] - 6 - ctx.measureText(city.name).width : q[0] + 6;
+      const label = city.short || city.name;
+      const x = city.labelLeft ? q[0] - 6 - ctx.measureText(label).width : q[0] + 6;
       ctx.lineWidth = 3;
       ctx.strokeStyle = colors.ocean;
-      ctx.strokeText(city.name, x, q[1]);
+      ctx.strokeText(label, x, q[1]);
       ctx.fillStyle = colors.city;
-      ctx.fillText(city.name, x, q[1]);
+      ctx.fillText(label, x, q[1]);
     });
   }
 

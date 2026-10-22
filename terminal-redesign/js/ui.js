@@ -79,7 +79,7 @@
       onChange(def.key);
     };
 
-    range.addEventListener("input", () => apply(range.value, false));
+    range.addEventListener("input", () => { apply(range.value, false); paintRange(range); });
     number.addEventListener("change", () => apply(number.value, true));
     number.addEventListener("keydown", e => {
       if (e.key === "Enter") { e.preventDefault(); apply(number.value, true); }
@@ -120,10 +120,18 @@
     } else {
       c.range.value = App.state[key];
       c.number.value = f.num(App.state[key], digitsFor(c.def));
+      paintRange(c.range);
     }
   }
 
   function syncControls() { Object.keys(controls).forEach(syncOne); }
+
+  /** Доля пройденного пути ползунка — для заливки дорожки в styles.css. */
+  function paintRange(range) {
+    const min = Number(range.min), max = Number(range.max), v = Number(range.value);
+    const p = max > min ? (v - min) / (max - min) : 0;
+    range.style.setProperty("--p", (Math.max(0, Math.min(1, p)) * 100).toFixed(2) + "%");
+  }
 
   /** Фазовый сдвиг F допустим от 0 до P−1: предел зависит от числа плоскостей. */
   function updatePhasingLimit() {
@@ -395,11 +403,11 @@
     summary.textContent = `Без перерывов: ${steady} из ${cities.length}.`;
     const status = c => c.continuous ? ["ok", "без перерывов"]
       : c.availability === 0 ? ["bad", "связи нет"] : ["warn", "с перерывами"];
-    host.innerHTML = `<thead><tr><th>Терминал</th><th class="n">Широта</th><th class="n">Связь, % времени</th>
-        <th class="n">Самый долгий перерыв</th><th>Итог</th></tr></thead><tbody>` +
+    host.innerHTML = `<thead><tr><th>Терминал</th><th class="n lat">Широта</th><th class="n">Связь, %</th>
+        <th class="n">Перерыв, макс.</th><th>Итог</th></tr></thead><tbody>` +
       cities.map(c => {
         const [cls, text] = status(c);
-        return `<tr><td>${c.name}</td><td class="n">${f.num(c.lat, 1)}°</td>
+        return `<tr><td>${c.name}</td><td class="n lat">${f.num(c.lat, 1)}°</td>
           <td class="n">${f.num(Math.floor(c.availability * 1000) / 10, 1)}</td>
           <td class="n">${c.continuous ? "—" : f.minutes(c.maxGapMin, false)}</td>
           <td class="city-${cls}">${text}</td></tr>`;

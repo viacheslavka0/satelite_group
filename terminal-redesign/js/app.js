@@ -22,7 +22,7 @@
   let recomputeTimer = null;
 
   let simTime = 0, speed = 600, playing = true, lastFrame = null;
-  let currentView = "Map";
+  let currentView = "Task";
   let lastSweep = null;
 
   /* ================= Пересчёт ================= */
@@ -121,7 +121,7 @@
    * кадр откладывается примерно на столько же, сколько занял предыдущий.
    */
   function shouldDraw(ts) {
-    if (currentView !== "Map") return false;
+    // Глобус стоит в своей колонке и виден при любой вкладке: рисуем всегда.
     if (!playing && !coverageRun) return false;
     return ts - lastDrawAt >= Math.min(400, lastDrawMs * 1.5);
   }
@@ -136,7 +136,7 @@
 
   /* ================= Вкладки ================= */
 
-  const VIEWS = ["Map", "Link", "Sweep", "Check", "Log"];
+  const VIEWS = ["Task", "Summary", "Link", "Sweep", "Check", "Log", "Help"];
 
   function showView(name) {
     currentView = name;
@@ -147,7 +147,6 @@
       tab.tabIndex = selected ? 0 : -1;
       $("view" + v).hidden = !selected;
     });
-    if (name === "Map") { App.globe.resize(); drawGlobe(); }
     if (name === "Link") App.chart.drawMargin("#chart", state);
     if (name === "Sweep" && lastSweep) App.chart.drawSweep("#sweepChart", lastSweep, state[lastSweep.key]);
   }
@@ -412,7 +411,7 @@
     App.ui.updatePhasingLimit();
     $("optJ2").checked = state.useJ2;
     recompute(true);
-    showView("Map");
+    showView("Summary");
     App.ui.toast("Параметры попытки восстановлены");
   }
 
@@ -516,6 +515,11 @@
     setupSelftest();
 
     App.globe.init($("globe"), () => { if (!playing) drawGlobe(); });
+    // Колонка глобуса меняет размер не только с окном: следим за ней самой.
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => { if (App.globe.resize()) drawGlobe(); })
+        .observe(document.querySelector(".globe-wrap"));
+    }
 
     window.addEventListener("resize", () => {
       if (App.globe.resize()) drawGlobe();

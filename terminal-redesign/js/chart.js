@@ -9,7 +9,15 @@
 "use strict";
 
 (function () {
-  const W = 760, H = 340;
+  /* Размер графика подстраивается под колонку: подписи остаются читаемыми и в узкой панели. */
+  let W = 760, H = 340;
+
+  function fit(svg) {
+    const width = Math.round(svg.node().getBoundingClientRect().width);
+    W = width > 0 ? Math.max(320, width) : 760;
+    H = Math.round(Math.max(240, Math.min(360, W * 0.58)));
+    svg.attr("viewBox", `0 0 ${W} ${H}`);
+  }
   const M = { left: 62, right: 96, top: 16, bottom: 44 };
   const REFERENCE_ALTITUDES = [400, 800, 1200, 1600];
   const f = App.fmt;
@@ -55,6 +63,7 @@
   function drawMargin(selector, state) {
     const svg = d3.select(selector);
     svg.selectAll("*").remove();
+    fit(svg);
     const c = palette();
 
     const rate = (h, el) => App.link.uplink(state, h, el).rateMbps;
@@ -79,7 +88,7 @@
       .attr("y1", y(target)).attr("y2", y(target)).attr("stroke", c.bad).attr("stroke-width", 1.5);
     svg.append("text").attr("x", M.left + 5).attr("y", y(target) - 5)
       .attr("fill", c.bad).style("font-size", "11.5px")
-      .text("требование ТЗ: " + f.num(target, 0) + " Мбит/с, ниже скорости не хватает");
+      .text("ТЗ: " + f.num(target, 0) + " Мбит/с — ниже скорости не хватает");
 
     // граница рабочей зоны: минимальный угол места
     svg.append("line").attr("x1", x(state.minElevationDeg)).attr("x2", x(state.minElevationDeg))
@@ -118,6 +127,7 @@
   function drawSweep(selector, sweep, currentX) {
     const svg = d3.select(selector);
     svg.selectAll("*").remove();
+    fit(svg);
     const c = palette();
     if (!sweep || !sweep.rows.length) return;
 
