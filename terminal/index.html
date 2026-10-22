@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      «Собери группировку» — учебный расчётный инструмент.
+      Открывается двойным кликом по файлу, сервер и установка не нужны.
+      Порядок подключения скриптов важен: каждый следующий файл опирается на предыдущие.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Собери группировку</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#results">Перейти к результатам</a>
+
+    <header class="masthead">
+      <div class="masthead-title">
+        <h1>Собери группировку</h1>
+        <p>Низкоорбитальная связь со смартфоном без терминала. Подберите орбиту и число
+           аппаратов так, чтобы выполнить техническое задание.</p>
+      </div>
+      <div class="masthead-actions">
+        <button type="button" id="actLink" class="btn">Ссылка на расчёт</button>
+        <button type="button" id="actReport" class="btn">Отчёт · CSV</button>
+        <button type="button" id="actReset" class="btn">Сброс</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <!-- ================= Левая колонка: параметры ================= -->
+      <aside class="controls" aria-label="Параметры расчёта">
+        <section class="block">
+          <h2 class="block-title">Сценарий</h2>
+          <div class="presets" id="presets"></div>
+        </section>
+
+        <section class="block">
+          <h2 class="block-title">Группировка</h2>
+          <div id="controlsOrbit"></div>
+        </section>
+
+        <section class="block">
+          <h2 class="block-title">Линия «телефон → спутник»</h2>
+          <div id="controlsLink"></div>
+        </section>
+
+        <section class="block">
+          <h2 class="block-title">Модель</h2>
+          <div class="model-opts">
+            <label class="opt">
+              <input type="checkbox" id="optJ2" />
+              <span>Учитывать сжатие Земли (J<sub>2</sub>)</span>
+            </label>
+            <p class="opt-note" id="windowNote"></p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- ================= Правая колонка: результат ================= -->
+      <main class="stage" id="results">
+        <!-- Техническое задание -->
+        <section class="tz" aria-label="Техническое задание">
+          <div class="tz-head">
+            <h2>Техническое задание</h2>
+            <span class="tz-verdict" id="tzVerdict" aria-live="polite"></span>
+          </div>
+          <table class="tz-table" id="tzTable"></table>
+          <p class="tz-warn" id="elevationNote" hidden></p>
+          <div class="tz-cost">
+            <span class="tz-cost-label">Цена решения</span>
+            <span class="tz-cost-value" id="satCount">—</span>
+            <span class="tz-cost-unit">аппаратов на орбите</span>
+            <span class="tz-cost-best" id="bestNote"></span>
+          </div>
+        </section>
+
+        <!-- Вкладки представлений -->
+        <div class="views">
+          <div class="viewtabs" role="tablist" aria-label="Представление">
+            <button role="tab" id="tabMap" aria-controls="viewMap" aria-selected="true">Карта</button>
+            <button role="tab" id="tabLink" aria-controls="viewLink" aria-selected="false" tabindex="-1">Линия</button>
+            <button role="tab" id="tabSweep" aria-controls="viewSweep" aria-selected="false" tabindex="-1">Развёртка</button>
+            <button role="tab" id="tabCheck" aria-controls="viewCheck" aria-selected="false" tabindex="-1">Прогнозы</button>
+            <button role="tab" id="tabLog" aria-controls="viewLog" aria-selected="false" tabindex="-1">Журнал</button>
+          </div>
+
+          <!-- ---- Карта ---- -->
+          <section class="view" id="viewMap" role="tabpanel" aria-labelledby="tabMap">
+            <div class="globe-wrap">
+              <canvas id="globe" width="720" height="720"
+                      aria-label="Глобус с группировкой. Перетащите, чтобы повернуть."></canvas>
+              <div class="progress" id="progress" hidden><span></span></div>
+            </div>
+            <div class="globe-bar">
+              <div class="transport">
+                <button type="button" class="btn btn-icon" id="play" aria-pressed="true">Пауза</button>
+                <div class="seg seg-sm" id="speedSeg" role="group" aria-label="Скорость времени"></div>
+                <span class="clock" id="clock">T+00:00</span>
+              </div>
+              <div class="layers">
+                <label class="opt opt-sm"><input type="checkbox" id="layFoot" checked /><span>Рабочие зоны</span></label>
+                <label class="opt opt-sm"><input type="checkbox" id="layGrid" checked /><span>Доступность</span></label>
+              </div>
+            </div>
+            <div class="scale" id="scale" aria-hidden="true"></div>
+            <table class="readout" id="readoutOrbit"></table>
+          </section>
+
+          <!-- ---- Линия ---- -->
+          <section class="view" id="viewLink" role="tabpanel" aria-labelledby="tabLink" hidden>
+            <figure class="figure">
+              <figcaption>Запас по линии в зависимости от угла места спутника над горизонтом</figcaption>
+              <svg id="chart" viewBox="0 0 760 340" role="img"
+                   aria-label="График запаса по линии"></svg>
+            </figure>
+            <table class="budget" id="budget"></table>
+            <table class="readout" id="readoutLink"></table>
+          </section>
+
+          <!-- ---- Развёртка ---- -->
+          <section class="view" id="viewSweep" role="tabpanel" aria-labelledby="tabSweep" hidden>
+            <p class="view-intro">
+              Один параметр меняется по сетке значений, остальные остаются как есть.
+              Так видно не отдельную точку, а зависимость целиком.
+            </p>
+            <div class="sweep-form">
+              <label class="field">
+                <span>Параметр</span>
+                <select id="sweepParam"></select>
+              </label>
+              <label class="field field-num">
+                <span>От</span>
+                <input type="number" id="sweepFrom" />
+              </label>
+              <label class="field field-num">
+                <span>До</span>
+                <input type="number" id="sweepTo" />
+              </label>
+              <label class="field field-num">
+                <span>Точек</span>
+                <input type="number" id="sweepCount" min="3" max="40" step="1" value="15" />
+              </label>
+              <label class="field">
+                <span>Величина</span>
+                <select id="sweepMetric"></select>
+              </label>
+              <button type="button" class="btn btn-primary" id="sweepRun">Построить</button>
+              <button type="button" class="btn" id="sweepCsv" disabled>Таблица · CSV</button>
+            </div>
+            <figure class="figure">
+              <figcaption id="sweepCaption">Развёртка не построена</figcaption>
+              <svg id="sweepChart" viewBox="0 0 760 340" role="img" aria-label="График развёртки"></svg>
+            </figure>
+            <table class="readout" id="sweepTable"></table>
+          </section>
+
+          <!-- ---- Прогнозы ---- -->
+          <section class="view" id="viewCheck" role="tabpanel" aria-labelledby="tabCheck" hidden>
+            <p class="view-intro">
+              Сначала называете число сами, потом смотрите, что даёт расчёт. Промах здесь не ошибка,
+              а материал: расхождение между интуицией и расчётом и есть то, ради чего стоит занятие.
+              Отвечать можно в любом порядке.
+            </p>
+            <div class="check-bar">
+              <span class="check-score" id="checkScore"></span>
+              <button type="button" class="btn" id="checkCsv">Прогнозы · CSV</button>
+              <button type="button" class="btn" id="checkReset">Начать заново</button>
+            </div>
+            <div id="checkList"></div>
+          </section>
+
+          <!-- ---- Журнал ---- -->
+          <section class="view" id="viewLog" role="tabpanel" aria-labelledby="tabLog" hidden>
+            <p class="view-intro">
+              Журнал хранит попытки вместе с параметрами и результатом. В конце занятия
+              его можно выгрузить таблицей и сдать вместе с выводами.
+            </p>
+            <div class="log-form">
+              <label class="field field-grow">
+                <span>Что проверяли этой попыткой</span>
+                <input type="text" id="logNote" maxlength="200"
+                       placeholder="Например: подняли наклонение до 75°, чтобы закрыть Диксон" />
+              </label>
+              <button type="button" class="btn btn-primary" id="logAdd">Записать попытку</button>
+              <button type="button" class="btn" id="logCsv">Журнал · CSV</button>
+              <button type="button" class="btn" id="logClear">Очистить</button>
+            </div>
+            <table class="log" id="logTable"></table>
+          </section>
+        </div>
+
+        <!-- Строка вычислений: доступна при любой открытой вкладке -->
+        <section class="bench" aria-label="Строка вычислений">
+          <div class="bench-head">
+            <h2>Строка вычислений</h2>
+            <button type="button" class="bench-toggle" id="benchVarsToggle" aria-expanded="false">
+              Какие есть величины
+            </button>
+          </div>
+          <div class="bench-row">
+            <input type="text" id="benchInput" autocomplete="off" spellcheck="false"
+                   placeholder="например: d / c * 1000" aria-label="Выражение для вычисления" />
+            <output class="bench-out" id="benchOut" for="benchInput"></output>
+            <button type="button" class="btn" id="benchSave">Записать</button>
+          </div>
+          <p class="bench-note" id="benchNote">
+            Углы в градусах. Дробная часть через запятую или точку, аргументы функций
+            через точку с запятой. Enter записывает строку.
+          </p>
+          <div class="bench-vars" id="benchVars" hidden></div>
+          <table class="bench-log" id="benchLog"></table>
+        </section>
+
+        <!-- Раскрываемые разделы для проверки -->
+        <div class="docs">
+          <details id="detStart">
+            <summary>С чего начать</summary>
+            <div class="det-body">
+              <p>Задача такая же, как у инженера связи: есть требования заказчика и есть
+                 цена, которую он платит за их выполнение. Цена здесь — число аппаратов,
+                 потому что каждый нужно построить, запустить и поддерживать.</p>
+              <h3>Порядок работы</h3>
+              <ol>
+                <li>Нажмите «Похожа на Iridium». Посмотрите, что стало с покрытием
+                    и что стало с запасом по линии. Объясните, почему изменилось и то, и другое.</li>
+                <li>Вернитесь на «Стартовую» и добейтесь непрерывного покрытия, не трогая
+                    вкладку «Линия». Запишите, сколько аппаратов на это ушло.</li>
+                <li>Теперь добейтесь запаса по линии. Проверьте, что стало с покрытием.</li>
+                <li>Найдите решение, которое выполняет все три пункта ТЗ, и уменьшайте
+                    число аппаратов, пока хоть один пункт не сорвётся.</li>
+                <li>Постройте развёртку по тому параметру, который оказался решающим.
+                    Приложите её к своему ответу.</li>
+              </ol>
+              <h3>Главное противоречие</h3>
+              <p>Поднять орбиту — значит расширить зону видимости: спутников нужно меньше.
+                 Но та же самая высота увеличивает дальность до телефона, и сигнал в 0,2 Вт
+                 перестаёт добивать. Опустить орбиту — обратная картина. Между этими двумя
+                 краями и лежит ответ; где именно, зависит от того, какую антенну
+                 вы согласны поставить на спутник и какой угол места считаете рабочим.</p>
+              <h3>Что записать в журнал</h3>
+              <p>Каждую попытку, которая чему-то научила: не только удачную. В конце занятия
+                 выгрузите журнал в CSV — это и есть результат вашей работы. Ссылку на лучшее
+                 решение можно скопировать кнопкой «Ссылка на расчёт».</p>
+            </div>
+          </details>
+
+          <details id="detFormulas">
+            <summary>Лист формул с подставленными числами</summary>
+            <p class="det-note">
+              Каждая строка показывает формулу, ту же формулу с текущими числами и результат.
+              Любой результат программы можно пересчитать вручную, не открывая исходный код.
+            </p>
+            <div id="formulaSheet"></div>
+          </details>
+
+          <details id="detSelftest">
+            <summary>Проверка модели</summary>
+            <p class="det-note">
+              Расчётная часть сверяется с величинами, известными независимо от этой программы,
+              сама с собой и с предельными случаями. Допуск у каждой проверки задан заранее.
+            </p>
+            <button type="button" class="btn" id="runSelftest">Запустить проверку</button>
+            <div id="selftestResult"></div>
+
+            <h3 class="det-sub">Сходимость расчёта</h3>
+            <p class="det-note">
+              Расчёт покрытия — приближение: ответ зависит от того, как часто расставлены точки
+              сетки и как часто берутся отсчёты по времени. Эта проверка пересчитывает текущую
+              конфигурацию на вчетверо более густой сетке, с вдвое меньшим шагом по времени
+              и на коротком окне, и показывает, насколько разошлись результаты.
+            </p>
+            <button type="button" class="btn" id="runConvergence">Проверить сходимость</button>
+            <div id="convergenceResult"></div>
+          </details>
+
+          <details id="detAssumptions">
+            <summary>Допущения и границы применимости</summary>
+            <div class="det-body">
+              <h3>Что учитывается</h3>
+              <ul>
+                <li>Земля — шар радиусом 6371,0 км, орбиты круговые, вращение Земли равномерное.</li>
+                <li>Прецессия восходящего узла от сжатия Земли (J<sub>2</sub>), если включена.
+                    Для группировки Уокера все плоскости имеют одинаковые высоту и наклонение,
+                    поэтому прецессия одинакова для всех: взаимное расположение аппаратов
+                    сохраняется, смещается вся картина целиком.</li>
+                <li>Зона видимости — круг, ограниченный минимальным углом места. Если на заявленном
+                    угле места запаса по линии не хватает, покрытие считается по рабочему углу:
+                    зона, где спутник виден, но телефон до него не дотягивается, в покрытие
+                    не засчитывается.</li>
+                <li>Обратная линия: потери в свободном пространстве, усиление антенн, шум приёмника
+                    через системную шумовую температуру.</li>
+              </ul>
+              <h3>Чего в модели нет</h3>
+              <ul>
+                <li>Сопротивления атмосферы, притяжения Луны и Солнца, давления света:
+                    на интервале до суток эти эффекты меняют картину меньше, чем шаг сетки.</li>
+                <li>Формы луча антенны, числа лучей, ёмкости и распределения абонентов.
+                    Спутник «слышит» всё внутри зоны видимости одинаково.</li>
+                <li>Межспутниковых линий и наземных станций сопряжения: связь считается
+                    установленной, как только спутник виден.</li>
+                <li>Замираний, помех от соседних лучей и сот, выигрыша кодирования
+                    и повторных передач. Всё это заменяет один параметр — требуемое
+                    отношение сигнал/шум.</li>
+                <li>Прямой линии «спутник → телефон». Она сильнее обратной, поэтому обратная
+                    и определяет предел.</li>
+              </ul>
+              <h3>Известные погрешности</h3>
+              <ul>
+                <li>Сетка покрытия: шаг 1,5° по широте и 2,5° по долготе. Детали береговой линии
+                    и анклавы меньше ячейки в расчёт не попадают.</li>
+                <li>Абсолютный максимум перерыва не сходится при измельчении сетки: на мелкой
+                    сетке в выборку попадают клочки суши выше предельной широты группировки,
+                    и максимум скачком вырастает до всего окна. Поэтому в требования вынесен
+                    перцентиль (значение, не превышаемое на 99 % площади) и доля площади без
+                    связи вообще — обе величины устойчивы. Максимум остаётся как диагностика.</li>
+                <li>Окно моделирования — сутки. Более короткое окно систематически завышает
+                    покрытие, потому что расчёт начинается с момента, когда группировка
+                    идеально сфазирована.</li>
+                <li>Доплеровский сдвиг посчитан для пролёта через зенит и без вращения Земли.
+                    На широте 55° вращение добавляет к относительной скорости до 0,27 км/с.</li>
+                <li>Значения по умолчанию для линии связи ориентировочные. Это учебная модель,
+                    а не проектный расчёт: перед любым выводом о реальной системе числа
+                    нужно подтвердить.</li>
+              </ul>
+              <h3>Источники констант</h3>
+              <ul>
+                <li>Радиусы Земли, гравитационный параметр, скорость вращения — IERS Conventions 2010.</li>
+                <li>Постоянная Больцмана и скорость света — CODATA 2018.</li>
+                <li>Коэффициент J<sub>2</sub> — модель гравитационного поля EGM96.</li>
+                <li>Контуры суши и России — Natural Earth 1:110 млн, общественное достояние.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Библиотеки и данные -->
+    <script src="js/vendor/d3.min.js"></script>
+    <script src="js/data/geo-data.js"></script>
+
+    <!-- Расчётная часть -->
+    <script src="js/format.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/orbit.js"></script>
+    <script src="js/coverage.js"></script>
+    <script src="js/link-budget.js"></script>
+    <script src="js/model.js"></script>
+    <script src="js/formulas.js"></script>
+    <script src="js/selftest.js"></script>
+    <script src="js/sweep.js"></script>
+    <script src="js/expr.js"></script>
+    <script src="js/workbench.js"></script>
+    <script src="js/checkpoints.js"></script>
+
+    <!-- Отображение и интерфейс -->
+    <script src="js/globe.js"></script>
+    <script src="js/chart.js"></script>
+    <script src="js/session.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
