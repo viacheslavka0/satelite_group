@@ -151,9 +151,13 @@ function main() {
       coverage: plain(r.coverage),
       requirements: r.requirements.map(q => ({ key: q.key, value: q.value, pass: q.pass })),
       cities: r.cities || null,
-      // трасса: по одному спутнику на плоскость, один виток с шагом T/120 (как на глобусе)
+      // в версии с поправкой J2 к движению по орбите виток от узла до узла длится 2π/u̇, а не 2π/n
+      j2AlongTrack: !!App.orbit.argLatRateRadS,
+      // трасса: по одному спутнику на плоскость, один виток от узла до узла с шагом T/120
       tracks: args.tracks && App.orbit.groundTrack ? r.sats.filter(q => q.index === 0).map(q => {
-        const T = App.orbit.periodSeconds(state.altitudeKm);
+        const T = App.orbit.argLatRateRadS
+          ? 2 * Math.PI / App.orbit.argLatRateRadS(state.altitudeKm, state.inclinationDeg, state.useJ2)
+          : App.orbit.periodSeconds(state.altitudeKm);
         return { plane: q.plane, raan0: q.raan0, u0: q.u0, t0: 0, t1: T, steps: 120,
                  points: App.orbit.groundTrack(q, state.altitudeKm, state.inclinationDeg, state.useJ2, 0, T, T / 120) };
       }) : undefined

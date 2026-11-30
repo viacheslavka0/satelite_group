@@ -22,7 +22,9 @@
   let recomputeTimer = null;
 
   let simTime = 0, speed = 600, playing = true, lastFrame = null;
-  let currentView = "Map";
+  let setPlaying = () => {};       // задаётся в setupGlobeBar
+  let selectedCityName = null;     // город, по которому показан отчёт о перерывах
+  let currentView = "Task";
   let lastSweep = null;
 
   /* ================= Пересчёт ================= */
@@ -37,6 +39,7 @@
     App.ui.renderBudget(result);
     App.chart.drawMargin("#chart", state);
     App.ui.markPreset(state);
+    App.ui.renderLinkFacts(state);
     if ($("detFormulas").open) App.ui.renderFormulas(result);
     refreshBench();
     App.session.writeHash(state);
@@ -44,6 +47,8 @@
 
   /** Полный пересчёт: заново строит группировку и запускает расчёт покрытия. */
   function recompute(immediate) {
+    Object.assign(state, App.constrainOrbitState(state));
+    App.ui.syncControls();
     sats = App.orbit.buildWalker(state.planes, state.satsPerPlane, state.phasing, state.pattern);
     geomState = App.model.coverageState(state);
     clearTimeout(recomputeTimer);
@@ -77,6 +82,7 @@
     const bar = $("progress");
     bar.firstElementChild.style.width = (coverageRun.progress * 100).toFixed(0) + "%";
     App.ui.setCoverageBusy(!done, coverageRun.progress);
+    $("cityTable").classList.toggle("stale", !done);
 
     if (done) {
       const coverage = coverageRun.result();
@@ -87,6 +93,8 @@
       App.ui.renderRequirements(result);
       App.ui.renderBestNote(App.session.best(), result.metrics.satCount);
       App.ui.renderOrbitReadout(result);
+      App.ui.renderCities(result);
+      renderTimeline();
       if ($("detFormulas").open) App.ui.renderFormulas(result);
       if (!playing) drawGlobe();
     }
@@ -101,14 +109,16 @@
 
   /* ================= Анимация ================= */
 
-  let lastDrawMs = 0, lastDrawAt = 0;
+  let lastDrawMs = 0, lastDrawAt = 0, displayedTime = 0;
 
   function drawGlobe() {
     const t0 = performance.now();
     App.globe.draw(sats, geomState || state, simTime, state.minElevationDeg);
     lastDrawMs = performance.now() - t0;
     lastDrawAt = t0;
-    const minutes = Math.floor(simTime / 60);
+    displayedTime = simTime;
+    if (currentView === "Summary") App.ui.moveTimelineMarker(displayedTime);
+    const minutes = Math.floor(displayedTime / 60);
     $("clock").textContent = "T+" + String(Math.floor(minutes / 60)).padStart(2, "0") +
                              ":" + String(minutes % 60).padStart(2, "0");
   }
@@ -119,13 +129,17 @@
    * кадр откладывается примерно на столько же, сколько занял предыдущий.
    */
   function shouldDraw(ts) {
-    if (currentView !== "Map") return false;
+    // Глобус стоит в своей колонке и виден при любой вкладке: рисуем всегда.
     if (!playing && !coverageRun) return false;
     return ts - lastDrawAt >= Math.min(400, lastDrawMs * 1.5);
   }
 
   function frame(ts) {
     if (lastFrame !== null && playing) simTime += ((ts - lastFrame) / 1000) * speed;
+    // Глобус крутит те же сутки, по которым посчитано покрытие: так отметка
+    // на линейке времени всегда совпадает с картинкой.
+    const day = App.coverage.windowByKey(state.window).durationS;
+    if (simTime >= day) simTime %= day;
     lastFrame = ts;
     advanceCoverage();
     if (shouldDraw(ts)) drawGlobe();
@@ -134,7 +148,7 @@
 
   /* ================= Вкладки ================= */
 
-  const VIEWS = ["Map", "Link", "Sweep", "Check", "Log"];
+  const VIEWS = ["Task", "Summary", "Link", "Sweep", "Check", "Log", "Help"];
 
   function showView(name) {
     currentView = name;
@@ -145,8 +159,8 @@
       tab.tabIndex = selected ? 0 : -1;
       $("view" + v).hidden = !selected;
     });
-    if (name === "Map") { App.globe.resize(); drawGlobe(); }
     if (name === "Link") App.chart.drawMargin("#chart", state);
+    if (name === "Summary") renderTimeline();
     if (name === "Sweep" && lastSweep) App.chart.drawSweep("#sweepChart", lastSweep, state[lastSweep.key]);
   }
 
@@ -158,23 +172,56 @@
         const delta = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (!delta) return;
         e.preventDefault();
-        const next = VIEWS[(i + delta + VIEWS.length) % VIEWS.length];
+        // Стрелки перескакивают вкладки, скрытые вне режима эксперта.
+        const shown = VIEWS.filter(v => $("tab" + v).offsetParent !== null);
+        const at = shown.indexOf(v);
+        const next = shown[(at + delta + shown.length) % shown.length];
         showView(next);
         $("tab" + next).focus();
       });
     });
   }
 
+  /* ================= Связь по времени ================= */
+
+  /*
+   * Линейка суток по городам и отчёт о перерывах выбранного города. По умолчанию
+   * выбран город с самым долгим перерывом: показываем сразу самое проблемное место.
+   */
+  function renderTimeline() {
+    if (!result || !result.cities) return;
+    const cities = result.cities;
+    let index = cities.findIndex(c => c.name === selectedCityName);
+    if (index < 0) {
+      index = 0;
+      cities.forEach((c, i) => { if (c.maxGapMin > cities[index].maxGapMin) index = i; });
+    }
+    App.ui.renderTimeline(result, index, {
+      select: i => { selectedCityName = cities[i].name; renderTimeline(); },
+      goto: minutes => {
+        simTime = minutes * 60;
+        setPlaying(false);
+        drawGlobe();
+        App.ui.toast("Глобус остановлен на начале перерыва: " + cities[index].name);
+      }
+    });
+    App.ui.moveTimelineMarker(displayedTime);
+  }
+
   /* ================= Панель под глобусом ================= */
 
   function setupGlobeBar() {
     const play = $("play");
-    const setPlaying = on => {
+    setPlaying = on => {
       playing = on;
       play.textContent = on ? "Пауза" : "Пуск";
       play.setAttribute("aria-pressed", String(on));
     };
-    play.addEventListener("click", () => setPlaying(!playing));
+    play.addEventListener("click", () => {
+      if (playing) simTime = displayedTime;
+      lastFrame = null;
+      setPlaying(!playing);
+    });
 
     // Подписи в физических единицах: «×300» ничего не говорит, «5 мин/с» говорит.
     App.ui.buildSegmentedInto("speedSeg",
@@ -188,6 +235,7 @@
     };
     layer("layFoot", "footprints");
     layer("layGrid", "availability");
+    layer("layTrack", "tracks");
 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPlaying(false);
   }
@@ -207,6 +255,36 @@
       "показывает проверка сходимости.";
   }
 
+  /* ================= Режим эксперта ================= */
+
+  /*
+   * Студент видит только то, что нужно на занятии. Режим эксперта возвращает всё:
+   * параметры линии, учёт J₂, прогнозы, строку вычислений, проверку модели, выгрузку.
+   * Включается кнопкой внизу левой колонки или адресом с ?expert. Состояние держится
+   * в адресе, а не в хранилище браузера: компьютер аудитории не останется в режиме
+   * эксперта для следующего студента.
+   */
+  function setExpert(on) {
+    document.body.classList.toggle("expert", on);
+    const button = $("modeToggle");
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "Выключить режим эксперта" : "Режим эксперта";
+    try {
+      const url = new URL(location.href);
+      if (on) url.searchParams.set("expert", "1"); else url.searchParams.delete("expert");
+      history.replaceState(null, "", url.toString());
+    } catch (e) { /* на file:// браузер может запретить replaceState — не беда */ }
+    if ($("tab" + currentView).offsetParent === null) showView("Task");
+    App.chart.drawMargin("#chart", state);
+  }
+
+  function setupMode() {
+    let on = false;
+    try { on = new URLSearchParams(location.search).has("expert"); } catch (e) { on = false; }
+    $("modeToggle").addEventListener("click", () => setExpert(!document.body.classList.contains("expert")));
+    setExpert(on);
+  }
+
   /* ================= Действия в шапке ================= */
 
   function setupActions() {
@@ -223,7 +301,7 @@
 
     $("actReport").addEventListener("click", () => {
       if (!result) return;
-      App.session.download("расчёт-группировки.csv", App.session.reportToCsv(result));
+      App.session.download("расчёт-группировки-терминал.csv", App.session.reportToCsv(result));
       App.ui.toast("Отчёт сохранён");
     });
 
@@ -286,7 +364,7 @@
 
     $("sweepCsv").addEventListener("click", () => {
       if (!lastSweep) return;
-      App.session.download("развёртка-" + lastSweep.key + ".csv", App.sweep.toCsv(lastSweep));
+      App.session.download("зависимость-" + lastSweep.key + ".csv", App.sweep.toCsv(lastSweep));
       App.ui.toast("Таблица сохранена");
     });
   }
@@ -410,8 +488,8 @@
     App.ui.updatePhasingLimit();
     $("optJ2").checked = state.useJ2;
     recompute(true);
-    showView("Map");
-    App.ui.toast("Параметры попытки восстановлены");
+    showView("Summary");
+    App.ui.toast("Параметры попытки загружены в пределах воркшопа");
   }
 
   function setupJournal() {
@@ -501,6 +579,7 @@
       recompute(true);
     });
     App.ui.renderScale();
+    App.ui.renderCities(null);
 
     setupTabs();
     setupGlobeBar();
@@ -511,11 +590,18 @@
     setupCheckpoints();
     setupJournal();
     setupSelftest();
+    setupMode();
 
     App.globe.init($("globe"), () => { if (!playing) drawGlobe(); });
+    // Колонка глобуса меняет размер не только с окном: следим за ней самой.
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => { if (App.globe.resize()) drawGlobe(); })
+        .observe(document.querySelector(".globe-wrap"));
+    }
 
     window.addEventListener("resize", () => {
       if (App.globe.resize()) drawGlobe();
+      if (currentView === "Summary") renderTimeline();
       App.chart.drawMargin("#chart", state);
       if (lastSweep) App.chart.drawSweep("#sweepChart", lastSweep, state[lastSweep.key]);
     });

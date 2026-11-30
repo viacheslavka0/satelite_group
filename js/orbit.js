@@ -4,9 +4,12 @@
  *
  * Модель и её границы:
  *  - орбиты круговые, эксцентриситет ноль;
- *  - из возмущений учитывается только прецессия восходящего узла от J2
- *    (включается флагом state.useJ2); сопротивление атмосферы, притяжение Луны
- *    и Солнца, давление света не моделируются;
+ *  - высота отсчитывается от среднего радиуса Земли: a = R + h, R = 6371,0 км.
+ *    В STK и в большинстве пропагаторов высоту отсчитывают от экватора (6378,137 км),
+ *    там та же орбита имеет высоту на 7,1 км меньше;
+ *  - из возмущений учитываются вековые поправки от сжатия Земли J2 (флаг state.useJ2):
+ *    прецессия восходящего узла и поправка к скорости движения по орбите;
+ *    сопротивление атмосферы, притяжение Луны и Солнца, давление света не моделируются;
  *  - Земля вращается равномерно, полярное движение и нутация не учитываются;
  *  - в момент t = 0 гринвичский меридиан совпадает с осью X инерциальной системы.
  *    Реальная дата не моделируется, поэтому абсолютная привязка к местности условна:
@@ -20,6 +23,15 @@
   const C = App.CONST;
   const { EARTH_RADIUS_KM: RE, EARTH_EQ_RADIUS_KM: REQ, MU_KM3_S2: MU,
           EARTH_ROTATION_RAD_S: WE, J2, DEG } = C;
+
+  /**
+   * Большая полуось круговой орбиты, км: a = R + h, где R — средний радиус Земли.
+   * Высота над экватором, как её задают STK и большинство пропагаторов: a − 6378,137 км,
+   * на 7,1 км меньше h. Чтобы повторить здесь орбиту из STK, к её высоте прибавляют 7,1 км.
+   */
+  function semiMajorAxisKm(altitudeKm) {
+    return RE + altitudeKm;
+  }
 
   /**
    * Среднее движение, рад/с:
@@ -42,7 +54,7 @@
   /**
    * Скорость прецессии долготы восходящего узла от сжатия Земли, рад/с:
    *   Ω̇ = −3/2 · J2 · n · (Rэ/a)² · cos i        (круговая орбита, e = 0)
-   * Для орбиты 550 км с наклонением 53° даёт около −4,9 °/сут.
+   * Для орбиты 550 км с наклонением 53° даёт около −4,5 °/сут.
    * Все плоскости группировки Уокера имеют одинаковые a и i, поэтому прецессия
    * одинакова для всех и взаимное расположение спутников сохраняется. Смещается
    * только вся картина целиком относительно Земли.
@@ -51,6 +63,26 @@
     const a = RE + altitudeKm;
     return -1.5 * J2 * meanMotion(altitudeKm) * Math.pow(REQ / a, 2)
            * Math.cos(inclinationDeg * DEG);
+  }
+
+  /**
+   * Скорость движения спутника по орбите — скорость аргумента широты u, рад/с.
+   * Без сжатия Земли это среднее движение n. Сжатие даёт вековые поправки того же порядка,
+   * что и прецессия узла: к аргументу перицентра ω и к средней аномалии M
+   * (Vallado, Fundamentals of Astrodynamics and Applications, 2013, ур. 9-39 и 9-41):
+   *   ω̇  = 3/4 · J2 · n · (Rэ/a)² · (4 − 5 sin² i)
+   *   ΔṀ = 3/4 · J2 · n · (Rэ/a)² · (2 − 3 sin² i)      (e = 0)
+   * На круговой орбите они складываются:
+   *   u̇ = n + ω̇ + ΔṀ = n · [1 + 3/4 · J2 · (Rэ/a)² · (6 − 8 sin² i)]
+   * При i = 60° поправка равна нулю, ниже спутник идёт чуть быстрее, выше — чуть медленнее.
+   * Для 550 км и 53° это +3,4 °/сут: без поправки спутник за сутки уходит на 400 км по трассе
+   * от положения, которое дают STK и аналитический пропагатор J2.
+   */
+  function argLatRateRadS(altitudeKm, inclinationDeg, useJ2) {
+    const n = meanMotion(altitudeKm);
+    if (!useJ2) return n;
+    const a = RE + altitudeKm, s = Math.sin(inclinationDeg * DEG);
+    return n * (1 + 0.75 * J2 * Math.pow(REQ / a, 2) * (6 - 8 * s * s));
   }
 
   /**
@@ -100,20 +132,21 @@
    *   x = cos Ω · cos u − sin Ω · sin u · cos i
    *   y = sin Ω · cos u + cos Ω · sin u · cos i
    *   z = sin u · sin i
+   *   u = u₀ + u̇·t,  Ω = Ω₀ + Ω̇·t  (u̇ и Ω̇ — с поправками J2, если они включены)
    * Переход к земной системе — поворот на угол θ = ω⊕·t вокруг оси Z.
    */
   function positionsAt(sats, t, altitudeKm, inclinationDeg, out, useJ2) {
-    const n = meanMotion(altitudeKm);
+    const uRate = argLatRateRadS(altitudeKm, inclinationDeg, useJ2);
     const raanRate = useJ2 ? nodalRegressionRadS(altitudeKm, inclinationDeg) : 0;
     const theta = WE * t;
     const cosT = Math.cos(theta), sinT = Math.sin(theta);
     const cosI = Math.cos(inclinationDeg * DEG), sinI = Math.sin(inclinationDeg * DEG);
-    const u = n * t, cosU0 = Math.cos(u), sinU0 = Math.sin(u);
+    const u = uRate * t, cosU0 = Math.cos(u), sinU0 = Math.sin(u);
     const dRaan = raanRate * t;
 
     for (let j = 0; j < sats.length; j++) {
       const q = sats[j];
-      // cos(u₀ + n·t) и sin(u₀ + n·t) через формулы сложения: тригонометрия
+      // cos(u₀ + u̇·t) и sin(u₀ + u̇·t) через формулы сложения: тригонометрия
       // считается один раз на шаг, а не для каждого спутника.
       const cu = Math.cos(q.u0), su = Math.sin(q.u0);
       const cosU = cu * cosU0 - su * sinU0;
@@ -132,6 +165,34 @@
     }
   }
 
+  /** Нормаль к орбитальной плоскости в земной системе координат в момент t. */
+  function planeNormalAt(raan0, t, altitudeKm, inclinationDeg, useJ2) {
+    const regression = useJ2 ? nodalRegressionRadS(altitudeKm, inclinationDeg) : 0;
+    const node = raan0 + (regression - WE) * t;
+    const i = inclinationDeg * DEG;
+    return [Math.sin(node) * Math.sin(i), -Math.cos(node) * Math.sin(i), Math.cos(i)];
+  }
+
+  /**
+   * Трасса спутника — подспутниковые точки на отрезке времени [tFrom, tTo] с шагом stepS, с.
+   * То, что в STK называется Ground Track. Возвращает [[долгота, широта], …] в градусах.
+   * Земля под орбитой поворачивается, поэтому за виток трасса сдвигается к западу
+   * на (ω⊕ − Ω̇)·Tу, где Tу = 2π/u̇ — время между проходами восходящего узла:
+   * для 550 км это около 24°.
+   */
+  function groundTrack(sat, altitudeKm, inclinationDeg, useJ2, tFrom, tTo, stepS) {
+    const out = [];
+    const pos = new Float64Array(3);
+    const one = [sat];
+    const n = Math.max(1, Math.round((tTo - tFrom) / stepS));
+    for (let k = 0; k <= n; k++) {
+      const t = tFrom + ((tTo - tFrom) * k) / n;
+      positionsAt(one, t, altitudeKm, inclinationDeg, pos, useJ2);
+      out.push(toLonLat(pos[0], pos[1], pos[2]));
+    }
+    return out;
+  }
+
   /** Единичный вектор → [долгота, широта] в градусах. */
   function toLonLat(x, y, z) {
     const lat = Math.asin(Math.max(-1, Math.min(1, z))) / DEG;
@@ -146,7 +207,7 @@
   }
 
   App.orbit = {
-    meanMotion, periodSeconds, orbitalSpeed, nodalRegressionRadS,
-    footprintAngle, footprintRadiusKm, buildWalker, positionsAt, toLonLat, fromLonLat
+    semiMajorAxisKm, meanMotion, periodSeconds, orbitalSpeed, nodalRegressionRadS, argLatRateRadS,
+    footprintAngle, footprintRadiusKm, buildWalker, positionsAt, planeNormalAt, groundTrack, toLonLat, fromLonLat
   };
 })();

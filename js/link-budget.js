@@ -1,29 +1,32 @@
 /*
  * link-budget.js
- * Энергетический бюджет линии «смартфон → спутник» (обратная линия, uplink),
- * задержка распространения и доплеровский сдвиг.
+ * Энергетический бюджет линии «абонентский терминал → спутник» (обратная линия),
+ * скорость передачи, задержка распространения и доплеровский сдвиг.
  *
- * Обратная линия выбрана потому, что она слабее прямой: у телефона 0,2 Вт
- * и антенна с отрицательным усилением, у спутника — сколько угодно мощности и большая антенна.
+ * Запись бюджета — классическая спутниковая, через добротность G/T приёмника спутника:
  *
- * Модель:
- *   ЭИИМ  = Pпрд + Gтел                                        дБм
- *   Lсв   = 20·lg d[км] + 20·lg f[МГц] + 32,44                  дБ
- *   Pпр   = ЭИИМ + Gсп − Lсв − Lдоп                             дБм
- *   Tсис  = Tант + T₀·(F − 1),  F = 10^(NF/10)                  К
- *   N₀    = 10·lg(k·Tсис) + 30                                  дБм/Гц
- *   Pш    = N₀ + 10·lg B[Гц]                                    дБм
- *   ОСШ   = Pпр − Pш;   запас = ОСШ − ОСШтреб
+ *   ЭИИМ(ε)  = Pпрд + Gтерм − Lскан(ε)                           дБм
+ *   Lскан(ε) = −10·n·lg(sin ε) для плоской антенны, 0 для следящей  дБ
+ *   Lсв      = 20·lg d[км] + 20·lg f[ГГц] + 92,45                  дБ
+ *   Lатм(ε)  = (Aатм + Aдождь) / sin ε                             дБ
+ *   C/N₀     = ЭИИМ − 30 − Lсв − Lатм + G/T − 10·lg k              дБ·Гц
+ *   ОСШ      = C/N₀ − 10·lg B[Гц]
+ *   R        = B · log₂(1 + ОСШ)          — предел Шеннона, Мбит/с
+ *   ОСШтреб  = 10·lg(2^(Rтреб/B) − 1);    запас = ОСШ − ОСШтреб
  *
- * Чего в модели нет: замираний, помех от соседних лучей и сот, выигрыша
- * помехоустойчивого кодирования, повторных передач. Всё это спрятано
- * в один параметр «требуемое отношение сигнал/шум».
+ * Запас ≥ 0 тогда и только тогда, когда предел скорости не ниже требуемого: так
+ * пункт ТЗ про скорость и угол места, на котором линия «работает», считаются одним числом.
+ *
+ * Чего в модели нет: прямой линии «спутник → терминал», формы и числа лучей,
+ * помех, ограничений на излучение в сторону геостационарной орбиты, реальных схем
+ * модуляции и кодирования (предел Шеннона — верхняя граница скорости).
  */
 "use strict";
 
 (function () {
   const C = App.CONST;
-  const { EARTH_RADIUS_KM: RE, LIGHT_SPEED_KM_S: LIGHT, BOLTZMANN_J_K: K, T0_K: T0, DEG } = C;
+  const { EARTH_RADIUS_KM: RE, LIGHT_SPEED_KM_S: LIGHT, DEG } = C;
+  const FIXED = App.LINK_FIXED;
 
   /**
    * Наклонная дальность от абонента до спутника на высоте h при угле места ε, км:
@@ -35,55 +38,59 @@
     return Math.sqrt(r * r - Math.pow(RE * Math.cos(e), 2)) - RE * Math.sin(e);
   }
 
-  /** Системная шумовая температура приёмника спутника, К. */
-  function systemNoiseTempK(state) {
-    const F = Math.pow(10, state.satNoiseFigureDb / 10);
-    return state.antennaTempK + T0 * (F - 1);
+  /** Потери в свободном пространстве, дБ: d в км, f в ГГц. Константа считается из c в config.js. */
+  function freeSpaceLossDb(distanceKm, freqGHz) {
+    return 20 * Math.log10(distanceKm) + 20 * Math.log10(freqGHz) + C.FSPL_DB_KM_GHZ;
   }
 
-  /** Спектральная плотность шума, дБм/Гц. */
-  function noiseDensityDbmHz(state) {
-    return 10 * Math.log10(K * systemNoiseTempK(state)) + 30;
+  /**
+   * Потери плоской антенны на отклонение луча от нормали, дБ.
+   * Антенна смотрит в зенит, луч отклонён на θ = 90° − ε, эффективная площадь
+   * уменьшается как cos θ = sin ε. Следящая зеркальная антенна этих потерь не имеет.
+   */
+  function scanLossDb(state, elevationDeg) {
+    if (state.termAntenna !== "flat") return 0;
+    return -10 * FIXED.SCAN_LOSS_EXPONENT * Math.log10(Math.sin(elevationDeg * DEG));
   }
 
-  /** Добротность приёмного тракта спутника G/T, дБ/К. */
-  function gOverTDbK(state) {
-    return state.satGainDbi - 10 * Math.log10(systemNoiseTempK(state));
+  /** Атмосфера и дождь, дБ: путь сквозь слой растёт как 1/sin ε. */
+  function atmosphereLossDb(state, elevationDeg) {
+    return (FIXED.ATM_ZENITH_DB + state.rainZenithDb) / Math.sin(elevationDeg * DEG);
   }
 
-  /** Потери в свободном пространстве, дБ. */
-  function freeSpaceLossDb(distanceKm, freqMHz) {
-    return 20 * Math.log10(distanceKm) + 20 * Math.log10(freqMHz) + 32.44;
+  /** Отношение сигнал/шум, которое нужно для требуемой скорости в полосе B (предел Шеннона), дБ. */
+  function requiredSnrDb(state) {
+    const spectralEfficiency = App.SERVICE.edgeRateMbps / state.bandwidthMHz;   // бит/с/Гц
+    return 10 * Math.log10(Math.pow(2, spectralEfficiency) - 1);
   }
 
   /** Полный расчёт линии для заданной высоты и угла места. */
   function uplink(state, altitudeKm, elevationDeg) {
     const distanceKm = slantRangeKm(altitudeKm, elevationDeg);
-    const eirpDbm = state.phoneTxDbm + state.phoneGainDbi;
-    const pathLossDb = freeSpaceLossDb(distanceKm, state.freqMHz);
-    const rxPowerDbm = eirpDbm + state.satGainDbi - pathLossDb - state.extraLossDb;
-    const bandwidthHz = state.bandwidthKHz * 1000;
-    const n0 = noiseDensityDbmHz(state);
-    const noiseDbm = n0 + 10 * Math.log10(bandwidthHz);
-    const snrDb = rxPowerDbm - noiseDbm;
-    const marginDb = snrDb - state.requiredSnrDb;
+    const scanDb = scanLossDb(state, elevationDeg);
+    const eirpDbm = state.termTxDbm + state.termGainDbi - scanDb;
+    const pathLossDb = freeSpaceLossDb(distanceKm, state.freqGHz);
+    const atmDb = atmosphereLossDb(state, elevationDeg);
+    const cn0DbHz = eirpDbm - 30 - pathLossDb - atmDb + state.satGOverTDbK - C.BOLTZMANN_DBW_K_HZ;
+    const bandwidthHz = state.bandwidthMHz * 1e6;
+    const snrDb = cn0DbHz - 10 * Math.log10(bandwidthHz);
+    const reqDb = requiredSnrDb(state);
     return {
-      distanceKm, eirpDbm, pathLossDb, rxPowerDbm,
-      noiseTempK: systemNoiseTempK(state), n0DbmHz: n0, noiseDbm,
-      cn0DbHz: rxPowerDbm - n0, snrDb, marginDb,
-      shannonMbps: bandwidthHz * Math.log2(1 + Math.pow(10, snrDb / 10)) / 1e6
+      distanceKm, scanLossDb: scanDb, eirpDbm, pathLossDb, atmLossDb: atmDb,
+      cn0DbHz, snrDb, requiredSnrDb: reqDb, marginDb: snrDb - reqDb,
+      rateMbps: state.bandwidthMHz * Math.log2(1 + Math.pow(10, snrDb / 10))
     };
   }
 
   /**
-   * Минимальный угол места, при котором запас по линии неотрицателен.
-   * Запас монотонно растёт с углом места (дальность падает), поэтому подходит
-   * деление отрезка пополам. Возвращает null, если запаса нет даже в зените.
+   * Минимальный угол места, при котором скорость не ниже требуемой (запас неотрицателен).
+   * Запас монотонно растёт с углом места: дальность, путь сквозь атмосферу и потери
+   * на отклонение луча падают. Поэтому подходит деление отрезка пополам.
+   * Возвращает null, если требуемой скорости нет даже в зените.
    */
   function minWorkingElevation(state, altitudeKm) {
     if (uplink(state, altitudeKm, 90).marginDb < 0) return null;
     let lo = 0, hi = 90;
-    if (uplink(state, altitudeKm, lo).marginDb >= 0) return 0;
     for (let i = 0; i < 40; i++) {
       const mid = (lo + hi) / 2;
       if (uplink(state, altitudeKm, mid).marginDb >= 0) hi = mid; else lo = mid;
@@ -105,12 +112,12 @@
    */
   function dopplerKHz(state, altitudeKm, elevationDeg) {
     const v = App.orbit.orbitalSpeed(altitudeKm);
-    const fHz = state.freqMHz * 1e6;
+    const fHz = state.freqGHz * 1e9;
     return (fHz * (v / LIGHT) * (RE / (RE + altitudeKm)) * Math.cos(elevationDeg * DEG)) / 1000;
   }
 
   App.link = {
-    slantRangeKm, systemNoiseTempK, noiseDensityDbmHz, gOverTDbK, freeSpaceLossDb,
+    slantRangeKm, freeSpaceLossDb, scanLossDb, atmosphereLossDb, requiredSnrDb,
     uplink, minWorkingElevation, oneWayDelayMs, dopplerKHz
   };
 })();

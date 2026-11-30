@@ -13,17 +13,19 @@
 
 (function () {
   const f = App.fmt;
-  const STORAGE_KEY = "sobery-gruppirovku/journal";
-  const CHECK_KEY = "sobery-gruppirovku/checkpoints";
-  const BENCH_KEY = "sobery-gruppirovku/bench";
+  /* Свой префикс: открытые с диска страницы делят одно хранилище браузера, и без него
+     журнал этой версии смешался бы с журналом исходной версии. */
+  const STORAGE_KEY = "sobery-gruppirovku-terminal/journal";
+  const CHECK_KEY = "sobery-gruppirovku-terminal/checkpoints";
+  const BENCH_KEY = "sobery-gruppirovku-terminal/bench";
 
   /* Короткие имена параметров для адресной строки. */
   const KEYS = {
     altitudeKm: "h", inclinationDeg: "i", planes: "P", satsPerPlane: "S",
     phasing: "F", pattern: "pat", minElevationDeg: "el",
-    freqMHz: "f", phoneTxDbm: "ptx", phoneGainDbi: "gph", satGainDbi: "gsat",
-    satNoiseFigureDb: "nf", antennaTempK: "ta", bandwidthKHz: "bw",
-    extraLossDb: "lx", requiredSnrDb: "snr", useJ2: "j2", window: "win"
+    freqGHz: "f", termTxDbm: "ptx", termGainDbi: "gt", termAntenna: "ant",
+    satGOverTDbK: "gtk", bandwidthMHz: "bw", rainZenithDb: "rain",
+    useJ2: "j2", window: "win"
   };
   const INVERSE = Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [v, k]));
 
@@ -39,6 +41,15 @@
     return parts.join("&");
   }
 
+  /*
+   * Ссылку может прислать кто угодно, поэтому значения из неё проверяются так же,
+   * как ввод с клавиатуры: числа — в пределах ползунка и на его шаге, варианты —
+   * только из списка. Иначе «#S=100000» подвесил бы страницу, а «#pat=xyz» молча
+   * превратился бы в «звезду» без нажатой кнопки.
+   */
+  const CONTROLS = () => App.CONTROLS_ORBIT.concat(App.CONTROLS_LINK);
+  const CHOICES = { window: () => App.COVERAGE.WINDOWS.map(w => w.key) };
+
   function decode(hash) {
     const out = {};
     (hash || "").replace(/^#/, "").split("&").forEach(pair => {
@@ -46,10 +57,25 @@
       const key = INVERSE[short];
       if (!key || raw === undefined) return;
       const def = App.DEFAULT_STATE[key];
+      const ctrl = CONTROLS().find(c => c.key === key);
       if (typeof def === "boolean") out[key] = raw === "1";
-      else if (typeof def === "number") { const v = Number(raw); if (isFinite(v)) out[key] = v; }
-      else out[key] = raw;
+      else if (typeof def === "number") {
+        let v = Number(raw);
+        if (!isFinite(v)) return;
+        if (ctrl) {
+          v = Math.min(ctrl.max, Math.max(ctrl.min, v));
+          v = Number((ctrl.min + Math.round((v - ctrl.min) / ctrl.step) * ctrl.step).toFixed(6));
+        }
+        out[key] = v;
+      } else {
+        const allowed = ctrl && ctrl.options ? ctrl.options.map(o => o[0])
+                      : CHOICES[key] ? CHOICES[key]() : [];
+        if (allowed.includes(raw)) out[key] = raw;
+      }
     });
+    if (out.phasing !== undefined) {
+      out.phasing = Math.min(out.phasing, Math.max(0, (out.planes !== undefined ? out.planes : App.DEFAULT_STATE.planes) - 1));
+    }
     return out;
   }
 
@@ -123,8 +149,12 @@
 
   /** Лучшая попытка: ТЗ выполнено при наименьшем числе спутников. */
   function best() {
-    return journal.filter(e => e.passed)
-                  .sort((a, b) => a.metrics.satCount - b.metrics.satCount)[0] || null;
+    const eligible = journal.filter(entry => {
+      if (!entry.passed) return false;
+      const bounded = App.constrainOrbitState(entry.state);
+      return Object.keys(bounded).every(key => bounded[key] === entry.state[key]);
+    });
+    return eligible.sort((a, b) => a.metrics.satCount - b.metrics.satCount)[0] || null;
   }
 
   /* ---------- Выгрузка ---------- */
@@ -145,7 +175,7 @@
     const head = ["Время", "Высота, км", "Наклонение, °", "P", "S", "F", "Схема",
                   "Угол места заявл., °", "Угол места рабочий, °", "Спутников",
                   "Непрерывно, %", "Доступность, %", "Без связи, %",
-                  "Перерыв p99, мин", "Запас на краю, дБ", "ТЗ выполнено", "Комментарий"];
+                  "Перерыв p99, мин", "Скорость на краю, Мбит/с", "ТЗ выполнено", "Комментарий"];
     const lines = [head.join(CSV_SEP)];
     for (const e of journal) {
       lines.push([
@@ -155,7 +185,7 @@
         e.state.minElevationDeg, csvNum(e.effectiveElevationDeg, 1), e.metrics.satCount,
         csvNum(e.metrics.continuousShare, 1), csvNum(e.metrics.meanAvailability, 1),
         csvNum(e.metrics.noCoverageShare, 3),
-        csvNum(e.metrics.gapP99Min, 1), csvNum(e.metrics.edgeMarginDb, 2),
+        csvNum(e.metrics.gapP99Min, 1), csvNum(e.metrics.edgeRateMbps, 0),
         e.passed ? "да" : "нет",
         (e.note || "").replace(/[\r\n;]/g, " ")
       ].join(CSV_SEP));
@@ -183,6 +213,7 @@
       push("", c.label + (c.unit ? ", " + c.unit : ""), typeof v === "number" ? csvNum(v, 2) : v);
     }
     push("", "Учёт J₂", result.state.useJ2 ? "да" : "нет");
+    push("", "Требуемая скорость на краю зоны, Мбит/с", App.SERVICE.edgeRateMbps);
     push("", "Окно моделирования",
          result.coverage ? csvNum(result.coverage.windowMin / 60, 0) + " ч, шаг " + result.coverage.stepS + " с" : "—");
     push("", "Расчётная сетка",
@@ -191,6 +222,7 @@
 
     push("Результаты");
     push("", "Спутников", result.metrics.satCount);
+    push("", "Большая полуось, км", csvNum(result.semiMajorAxisKm, 1));
     push("", "Период обращения, мин", csvNum(result.periodMin, 2));
     push("", "Радиус зоны видимости, км", csvNum(result.metrics.footprintRadiusKm, 0));
     push("", "Заявленный угол места, °", csvNum(result.state.minElevationDeg, 1));
@@ -203,10 +235,19 @@
     push("", "Перерыв на 95 % площади, мин", csvNum(result.metrics.gapP95Min, 1));
     push("", "Перерыв на 99 % площади, мин", csvNum(result.metrics.gapP99Min, 1));
     push("", "Максимальный перерыв (диагностика), мин", csvNum(result.metrics.maxGapMin, 1));
-    push("", "Запас в зените, дБ", csvNum(result.metrics.zenithMarginDb, 2));
-    push("", "Запас на краю зоны, дБ", csvNum(result.metrics.edgeMarginDb, 2));
+    push("", "Скорость в зените, Мбит/с", csvNum(result.metrics.zenithRateMbps, 0));
+    push("", "Скорость на краю зоны, Мбит/с", csvNum(result.metrics.edgeRateMbps, 0));
+    push("", "Запас по ОСШ на краю зоны, дБ", csvNum(result.metrics.edgeMarginDb, 2));
     push("", "Задержка в одну сторону, мс", csvNum(result.delayMsOneWay, 2));
     push("", "Доплеровский сдвиг, кГц", csvNum(result.dopplerKHzEdge, 2));
+
+    if (result.cities) {
+      push("Терминалы в городах");
+      for (const c of result.cities) {
+        push("", c.name, csvNum(c.availability * 100, 1) + " % времени" +
+             (c.continuous ? ", без перерывов" : ", самый долгий перерыв " + csvNum(c.maxGapMin, 0) + " мин"));
+      }
+    }
 
     push("Техническое задание");
     for (const req of result.requirements) {

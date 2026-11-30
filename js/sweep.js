@@ -24,6 +24,10 @@
   /** Точки развёртки: целочисленные параметры не дробятся. */
   function planPoints(key, from, to, count) {
     const ctrl = controlFor(key);
+    if (ctrl) {
+      from = Math.min(ctrl.max, Math.max(ctrl.min, from));
+      to = Math.min(ctrl.max, Math.max(ctrl.min, to));
+    }
     const integer = ctrl && ctrl.step >= 1 && Number.isInteger(ctrl.step);
     const out = [];
     for (let i = 0; i < count; i++) {
@@ -52,7 +56,7 @@
       advance(chunk) {
         const until = Math.min(points.length, cursor + chunk);
         for (; cursor < until; cursor++) {
-          const state = Object.assign({}, baseState, { [plan.key]: points[cursor] });
+          const state = App.constrainOrbitState(Object.assign({}, baseState, { [plan.key]: points[cursor] }));
           const r = App.model.solve(state, { skipCoverage: !metric.heavy });
           rows.push({ x: points[cursor], y: r.metrics[metric.key], result: r });
         }

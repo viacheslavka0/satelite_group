@@ -141,8 +141,14 @@ def orbit(h_km, incl_deg):
     v = math.sqrt(MU / a)
     # прецессия узла от J2 для круговой орбиты: dΩ/dt = −3/2 · n · J2 · (Rэ/a)² · cos i
     raan_dot = -1.5 * n * J2 * (R_EQ_KM / a) ** 2 * math.cos(incl_deg * D2R)
+    # вековые поправки J2 к аргументу перицентра и к средней аномалии, e = 0
+    # (Vallado 2013, ур. 9-39 и 9-41); на круговой орбите обе идут в аргумент широты
+    s2 = math.sin(incl_deg * D2R) ** 2
+    k = 0.75 * n * J2 * (R_EQ_KM / a) ** 2
+    argp_dot = k * (4.0 - 5.0 * s2)
+    mean_anom_corr = k * (2.0 - 3.0 * s2)
     return {"a": a, "n": n, "T": T, "v": v, "raanDotDegDay": raan_dot / D2R * 86400.0,
-            "raanDot": raan_dot}
+            "raanDot": raan_dot, "uDotJ2": n + argp_dot + mean_anom_corr}
 
 
 def central_angle(h_km, el_deg):

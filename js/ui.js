@@ -19,18 +19,58 @@
 
   const digitsFor = def => (def.step < 1 ? 1 : 0);
 
+  /**
+   * Значение в пределах ползунка и на его шаге. Без этого в поле «плоскостей» можно
+   * было набрать 6,5: на экране «7», а в расчёте 6,5 плоскости — уже не схема Уокера.
+   */
+  function snapToControl(def, value) {
+    const clamped = Math.min(def.max, Math.max(def.min, value));
+    const steps = Math.round((clamped - def.min) / def.step);
+    return Number((def.min + steps * def.step).toFixed(6));
+  }
+
   /* ================= Органы управления ================= */
 
+  /*
+   * Органы управления делятся по назначению (поле level в config.js):
+   * без level — на виду всегда; "more" — в свёрнутом блоке «Дополнительно» в конце;
+   * "expert" — только в режиме эксперта (класс expert-only, правило в styles.css).
+   */
   function buildControls(hostId, definitions, onChange) {
     const host = $(hostId);
     host.innerHTML = "";
+    let more = null;
     definitions.forEach(def => {
       const wrap = document.createElement("div");
-      wrap.className = "ctrl";
+      wrap.className = "ctrl" + (def.level === "expert" ? " expert-only" : "");
       if (def.type === "segmented") buildSegmentedControl(wrap, def, onChange);
       else buildRange(wrap, def, onChange);
-      host.appendChild(wrap);
+      if (def.level === "more") {
+        if (!more) {
+          more = document.createElement("details");
+          more.className = "more";
+          more.innerHTML = "<summary>Дополнительно</summary>";
+        }
+        more.appendChild(wrap);
+      } else {
+        host.appendChild(wrap);
+      }
     });
+    if (more) host.appendChild(more);
+  }
+
+  /**
+   * Параметры линии, которые студент не двигает, — одной строкой со значениями.
+   * Берутся из текущего состояния: если эксперт их поменял, здесь видно новые числа.
+   */
+  function renderLinkFacts(state) {
+    const host = $("linkFacts");
+    if (!host) return;
+    const facts = App.CONTROLS_LINK.filter(c => c.level === "expert").map(c => {
+      const v = state[c.key];
+      return `<li><span>${c.label}</span><b>${f.num(v, c.step < 1 ? 1 : 0)}\u2009${c.unit}</b></li>`;
+    }).join("");
+    host.innerHTML = `<p>Остальное взято из открытого отчёта 3GPP TR 38.821:</p><ul>${facts}</ul>`;
   }
 
   /**
@@ -63,13 +103,13 @@
     const apply = (raw, fromField) => {
       let v = parse(raw);
       if (!isFinite(v)) { syncOne(def.key); return; }
-      v = Math.min(def.max, Math.max(def.min, v));
+      v = snapToControl(def, v);
       App.state[def.key] = v;
       if (fromField) syncOne(def.key); else number.value = f.num(v, digitsFor(def));
       onChange(def.key);
     };
 
-    range.addEventListener("input", () => apply(range.value, false));
+    range.addEventListener("input", () => { apply(range.value, false); paintRange(range); });
     number.addEventListener("change", () => apply(number.value, true));
     number.addEventListener("keydown", e => {
       if (e.key === "Enter") { e.preventDefault(); apply(number.value, true); }
@@ -110,10 +150,18 @@
     } else {
       c.range.value = App.state[key];
       c.number.value = f.num(App.state[key], digitsFor(c.def));
+      paintRange(c.range);
     }
   }
 
   function syncControls() { Object.keys(controls).forEach(syncOne); }
+
+  /** Доля пройденного пути ползунка — для заливки дорожки в styles.css. */
+  function paintRange(range) {
+    const min = Number(range.min), max = Number(range.max), v = Number(range.value);
+    const p = max > min ? (v - min) / (max - min) : 0;
+    range.style.setProperty("--p", (Math.max(0, Math.min(1, p)) * 100).toFixed(2) + "%");
+  }
 
   /** Фазовый сдвиг F допустим от 0 до P−1: предел зависит от числа плоскостей. */
   function updatePhasingLimit() {
@@ -180,9 +228,14 @@
       const ratio = req.cmp === "gte"
         ? (req.target ? Math.max(0, Math.min(1, req.value / req.target)) : 1)
         : (req.value > 0 ? Math.max(0, Math.min(1, req.target / req.value)) : 1);
+      /* Округление — в сторону невыполнения: 94,96 % при пороге 95 % должно читаться
+         как 94,9 %, а не как «95,0 %» рядом с красной отметкой. */
+      const k = Math.pow(10, req.digits);
+      const toward = req.cmp === "gte" ? Math.floor(req.value * k + 1e-9) / k
+                                       : Math.ceil(req.value * k - 1e-9) / k;
       const shown = req.key === "gapP99Min"
         ? f.minutes(req.value, false)
-        : f.num(req.value, req.digits) + " " + req.unit;
+        : f.num(toward, req.digits) + " " + req.unit;
 
       return `<tr>
         <td class="c-mark"><span class="mark ${met ? "ok" : "bad"}" role="img"
@@ -218,10 +271,10 @@
     if (!result.geometryLimited) { host.hidden = true; host.textContent = ""; return; }
     host.hidden = false;
     host.textContent = result.workingElevationDeg === null
-      ? "Запаса по линии нет даже в зените: связь не устанавливается нигде, покрытие равно нулю."
-      : "Заявлен угол места " + f.num(result.state.minElevationDeg, 0) + "°, но линия замыкается " +
-        "только с " + f.num(result.effectiveElevationDeg, 1) + "°. Покрытие посчитано по рабочему углу: " +
-        "ниже него спутник виден, а телефон до него не дотягивается.";
+      ? "Требуемой скорости нет даже в зените: связь не устанавливается нигде, покрытие равно нулю."
+      : "Заявлен угол места " + f.num(result.state.minElevationDeg, 0) + "°, но требуемую скорость терминал " +
+        "получает только с " + f.num(result.effectiveElevationDeg, 1) + "°. Покрытие посчитано по рабочему углу: " +
+        "ниже него спутник виден, но скорости не хватает.";
   }
 
   /**
@@ -257,6 +310,9 @@
   function renderOrbitReadout(result) {
     const s = result.state, cov = result.coverage;
     let html = group("Орбита") +
+      line("Большая полуось a", f.num(result.semiMajorAxisKm, 1) + " км",
+           "Высота считается от среднего радиуса Земли 6371 км. В STK высоту считают от экватора, " +
+           "там эта же орбита на высоте " + f.num(result.semiMajorAxisKm - App.CONST.EARTH_EQ_RADIUS_KM, 1) + " км.") +
       line("Период обращения", f.num(result.periodMin, 2) + " мин") +
       line("Витков в сутки", f.num(1440 / result.periodMin, 2)) +
       line("Орбитальная скорость", f.num(result.speedKmS, 3) + " км/с") +
@@ -265,10 +321,11 @@
 
     html += group("Зона видимости") +
       line("Заявленный угол места", f.num(s.minElevationDeg, 0) + "°") +
-      line("Рабочий угол места",
-           result.workingElevationDeg === null ? "связь не устанавливается"
-             : f.num(result.workingElevationDeg, 1) + "°",
-           "Угол, начиная с которого запас по линии неотрицателен.") +
+      line("Скорость не ниже требуемой — с угла",
+           result.workingElevationDeg === null ? "ни при каком угле"
+             : f.num(result.workingElevationDeg, 1) + "°") +
+      line("Рабочий угол места", f.num(result.effectiveElevationDeg, 1) + "°",
+           "Больший из двух углов выше: по нему считаются зона и покрытие.") +
       line("Угловой радиус рабочей зоны λ", f.num(result.lambdaDeg, 3) + "°",
            result.geometryLimited
              ? "По заявленному углу было бы " + f.num(result.declaredLambdaDeg, 3) + "°."
@@ -299,30 +356,31 @@
   }
 
   function renderLinkReadout(result) {
-    const s = result.state, e = result.edge;
+    const s = result.state, e = result.edge, z = result.zenith;
     const working = result.workingElevationDeg;
-    let html = group("Приёмный тракт спутника") +
-      line("Системная шумовая температура", f.num(e.noiseTempK, 1) + " К") +
-      line("Спектральная плотность шума", f.num(e.n0DbmHz, 2) + " дБм/Гц") +
-      line("Добротность G/T", f.signed(result.gOverTDbK, 2) + " дБ/К");
-
-    html += group("Линия на краю зоны") +
-      line("ЭИИМ телефона", f.num(e.eirpDbm, 1) + " дБм") +
-      line("Отношение C/N₀", f.num(e.cn0DbHz, 1) + " дБ·Гц") +
-      line("Минимальный рабочий угол места",
-           working === null ? "связи нет ни при каком угле"
-                            : f.num(working, 1) + "°",
+    let html = group("Скорость терминала") +
+      line("В зените", f.num(z.rateMbps, 0) + " Мбит/с") +
+      line("На краю зоны, " + f.num(s.minElevationDeg, 0) + "°", f.num(e.rateMbps, 0) + " Мбит/с",
+           "Предел Шеннона в полосе " + f.num(s.bandwidthMHz, 0) + " МГц: верхняя граница, реальная скорость ниже.") +
+      line("Требуется по ТЗ", f.num(App.SERVICE.edgeRateMbps, 0) + " Мбит/с") +
+      line("Скорость не ниже требуемой — с угла",
+           working === null ? "ни при каком угле" : f.num(working, 1) + "°",
            working === null ? null
              : working > s.minElevationDeg
-               ? "Выше заданной границы зоны: у края зоны запаса не хватает."
-               : "Ниже заданной границы зоны: запас есть во всей зоне.");
+               ? "Выше заданной границы зоны: у края зоны скорости не хватает."
+               : "Ниже заданной границы зоны: скорости хватает во всей зоне.");
+
+    html += group("Линия на краю зоны") +
+      line("ЭИИМ терминала", f.num(e.eirpDbm, 1) + " дБм") +
+      line("Отношение C/N₀", f.num(e.cn0DbHz, 1) + " дБ·Гц") +
+      line("Добротность G/T спутника", f.signed(result.gOverTDbK, 1) + " дБ/К");
 
     html += group("Динамика пролёта") +
-      line("Задержка в одну сторону", f.num(result.delayMsOneWay, 2) + " мс") +
-      line("Задержка туда и обратно", f.num(2 * result.delayMsOneWay, 2) + " мс") +
-      line("Доплеровский сдвиг у края зоны", "±" + f.num(result.dopplerKHzEdge, 2) + " кГц") +
+      line("Задержка в одну сторону", f.num(result.delayMsOneWay, 2) + " мс") +
+      line("Задержка туда и обратно", f.num(2 * result.delayMsOneWay, 2) + " мс") +
+      line("Доплеровский сдвиг у края зоны", "±" + f.num(result.dopplerKHzEdge, 0) + " кГц") +
       line("Доля периода в зоне видимости",
-           f.num(2 * result.lambdaDeg / 360 * 100, 2) + " %",
+           f.num(2 * result.lambdaDeg / 360 * 100, 2) + " %",
            "Грубая оценка: доля витка, проходящая над зоной радиуса λ.");
 
     $("readoutLink").innerHTML = html;
@@ -334,25 +392,167 @@
     const row = (name, a, b, extra) =>
       `<tr${extra || ""}><td>${name}</td><td>${a}</td><td>${b}</td></tr>`;
     /* Статья вычитается из бюджета: ноль остаётся нулём, а не «минус ноль». */
-    const loss = (v, d) => (v === 0 ? f.num(0, d) : "\u2212" + f.num(v, d));
+    const loss = (v, d) => (Math.abs(v) < 0.5 * Math.pow(10, -d) ? f.num(0, d) : "−" + f.num(v, d));
+    const kDb = App.CONST.BOLTZMANN_DBW_K_HZ;
+    const bwDb = 10 * Math.log10(s.bandwidthMHz * 1e6);
 
     $("budget").innerHTML =
       `<thead><tr><th>Статья бюджета</th>
          <th>спутник в зените</th>
          <th>край зоны, ${f.num(s.minElevationDeg, 0)}°</th></tr></thead><tbody>` +
-      row("Мощность передатчика телефона", f.num(s.phoneTxDbm, 1) + " дБм", f.num(s.phoneTxDbm, 1) + " дБм") +
-      row("Усиление антенны телефона", f.signed(s.phoneGainDbi, 1) + " дБи", f.signed(s.phoneGainDbi, 1) + " дБи") +
-      row("Наклонная дальность", f.num(z.distanceKm, 0) + " км", f.num(e.distanceKm, 0) + " км") +
-      row("Потери в свободном пространстве", loss(z.pathLossDb, 2) + " дБ", loss(e.pathLossDb, 2) + " дБ") +
-      row("Дополнительные потери", loss(s.extraLossDb, 1) + " дБ", loss(s.extraLossDb, 1) + " дБ") +
-      row("Усиление антенны спутника", f.signed(s.satGainDbi, 1) + " дБи", f.signed(s.satGainDbi, 1) + " дБи") +
-      row("Мощность на входе приёмника", f.num(z.rxPowerDbm, 2) + " дБм", f.num(e.rxPowerDbm, 2) + " дБм") +
-      row("Мощность шума в полосе", f.num(z.noiseDbm, 2) + " дБм", f.num(e.noiseDbm, 2) + " дБм") +
-      row("Отношение сигнал/шум", f.num(z.snrDb, 2) + " дБ", f.num(e.snrDb, 2) + " дБ") +
-      row("Требуемое отношение сигнал/шум", loss(s.requiredSnrDb, 1) + " дБ", loss(s.requiredSnrDb, 1) + " дБ") +
-      `<tr class="total"><td>Запас по линии</td>
-         <td class="${cls(z.marginDb)}">${f.signed(z.marginDb, 2)} дБ</td>
-         <td class="${cls(e.marginDb)}">${f.signed(e.marginDb, 2)} дБ</td></tr></tbody>`;
+      row("Мощность передатчика терминала", f.num(s.termTxDbm, 1) + " дБм", f.num(s.termTxDbm, 1) + " дБм") +
+      row("Усиление антенны терминала", f.signed(s.termGainDbi, 1) + " дБи", f.signed(s.termGainDbi, 1) + " дБи") +
+      row("Потери на отклонение луча", loss(z.scanLossDb, 2) + " дБ", loss(e.scanLossDb, 2) + " дБ") +
+      row("Наклонная дальность", f.num(z.distanceKm, 0) + " км", f.num(e.distanceKm, 0) + " км") +
+      row("Потери в свободном пространстве", loss(z.pathLossDb, 2) + " дБ", loss(e.pathLossDb, 2) + " дБ") +
+      row("Атмосфера и дождь", loss(z.atmLossDb, 2) + " дБ", loss(e.atmLossDb, 2) + " дБ") +
+      row("Добротность G/T спутника", f.signed(s.satGOverTDbK, 1) + " дБ/К", f.signed(s.satGOverTDbK, 1) + " дБ/К") +
+      row("Постоянная Больцмана, −10·lg k", f.signed(-kDb, 2) + " дБ", f.signed(-kDb, 2) + " дБ") +
+      row("Отношение C/N₀", f.num(z.cn0DbHz, 2) + " дБ·Гц", f.num(e.cn0DbHz, 2) + " дБ·Гц") +
+      row("Полоса, 10·lg B", loss(bwDb, 2) + " дБ", loss(bwDb, 2) + " дБ") +
+      row("Отношение сигнал/шум", f.num(z.snrDb, 2) + " дБ", f.num(e.snrDb, 2) + " дБ") +
+      row("Нужно для " + f.num(App.SERVICE.edgeRateMbps, 0) + " Мбит/с",
+          f.num(z.requiredSnrDb, 2) + " дБ", f.num(e.requiredSnrDb, 2) + " дБ") +
+      `<tr class="total"><td>Запас по ОСШ</td>
+         <td class="${cls(z.marginDb)}">${f.signed(z.marginDb, 2)} дБ</td>
+         <td class="${cls(e.marginDb)}">${f.signed(e.marginDb, 2)} дБ</td></tr>` +
+      `<tr class="total"><td>Скорость, предел Шеннона</td>
+         <td class="${cls(z.marginDb)}">${f.num(z.rateMbps, 0)} Мбит/с</td>
+         <td class="${cls(e.marginDb)}">${f.num(e.rateMbps, 0)} Мбит/с</td></tr></tbody>`;
+  }
+
+  /* ================= Опорные пункты ================= */
+
+  /** Таблица городов под глобусом: доля времени со связью и самый долгий перерыв. */
+  function renderCities(result) {
+    const host = $("cityTable"), summary = $("citySummary");
+    const cities = result && result.cities;
+    if (!cities) {
+      host.innerHTML = "";
+      summary.textContent = "Считаю связь в городах…";
+      return;
+    }
+    const steady = cities.filter(c => c.continuous).length;
+    summary.textContent = `Без перерывов: ${steady} из ${cities.length}.`;
+    const status = c => c.continuous ? ["ok", "без перерывов"]
+      : c.availability === 0 ? ["bad", "связи нет"] : ["warn", "с перерывами"];
+    host.innerHTML = `<thead><tr><th>Терминал</th><th class="n lat">Широта</th><th class="n">Связь, %</th>
+        <th class="n">Перерыв, макс.</th><th>Итог</th></tr></thead><tbody>` +
+      cities.map(c => {
+        const [cls, text] = status(c);
+        return `<tr><td>${c.name}</td><td class="n lat">${f.num(c.lat, 1)}°</td>
+          <td class="n">${f.num(Math.floor(c.availability * 1000) / 10, 1)}</td>
+          <td class="n">${c.continuous ? "—" : f.minutes(c.maxGapMin, false)}</td>
+          <td class="city-${cls}">${text}</td></tr>`;
+      }).join("") + "</tbody>";
+  }
+
+  /* ================= Связь по времени (Access) ================= */
+
+  const hhmm = minutes => {
+    const m = Math.round(minutes) % 1440;
+    return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+  };
+  const DAY_MIN = 1440;
+  const GAP_MIN_PX = 2;      // короткий перерыв на суточной шкале уже пикселя: рисуем не тоньше этого
+
+  /**
+   * Линейка суток для всех городов: полоса — связь есть, красная черта — перерыв.
+   * То же, что в STK называется Access: интервалы, когда терминал видит хотя бы один
+   * спутник выше рабочего угла места. Строка кликабельна: выбирает город для списка ниже.
+   */
+  function renderTimeline(result, selected, handlers) {
+    const host = $("timeline");
+    const cities = result && result.cities;
+    if (!cities || !cities[0] || !cities[0].access) { host.innerHTML = ""; $("accessDetail").innerHTML = ""; return; }
+
+    const W = Math.max(300, Math.round(host.getBoundingClientRect().width) || 420);
+    const labelW = Math.min(150, Math.round(W * 0.3)), right = 8, top = 6, rowH = 17, axisH = 22;
+    const H = top + cities.length * rowH + axisH;
+    const x = minutes => labelW + ((W - labelW - right) * minutes) / DAY_MIN;
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"
+                 aria-label="Связь в каждом городе по времени суток">`;
+    cities.forEach((c, i) => {
+      const y = top + i * rowH;
+      const isSel = i === selected;
+      svg += `<g class="tl-row${isSel ? " sel" : ""}" data-i="${i}">` +
+        `<rect class="tl-hit" x="0" y="${y}" width="${W}" height="${rowH}"></rect>` +
+        `<text class="tl-name" x="${labelW - 8}" y="${y + rowH / 2 + 4}" text-anchor="end">${esc(c.short || c.name)}</text>` +
+        `<rect class="tl-track" x="${x(0)}" y="${y + 4}" width="${x(DAY_MIN) - x(0)}" height="${rowH - 8}"></rect>`;
+      for (const [from, to] of c.access) {
+        svg += `<rect class="tl-on" x="${x(from)}" y="${y + 4}" width="${Math.max(0.5, x(to) - x(from))}" height="${rowH - 8}"></rect>`;
+      }
+      for (const [from, to] of c.gaps) {
+        const w = Math.max(GAP_MIN_PX, x(to) - x(from));
+        svg += `<rect class="tl-off" x="${Math.min(x(from), x(DAY_MIN) - w)}" y="${y + 3}" width="${w}" height="${rowH - 6}"></rect>`;
+      }
+      svg += `</g>`;
+    });
+    const axisY = top + cities.length * rowH + 4;
+    for (let h = 0; h <= 24; h += 6) {
+      svg += `<line class="tl-tick" x1="${x(h * 60)}" x2="${x(h * 60)}" y1="${top}" y2="${axisY}"></line>` +
+             `<text class="tl-axis" x="${x(h * 60)}" y="${axisY + 13}" text-anchor="${h === 0 ? "start" : h === 24 ? "end" : "middle"}">${h} ч</text>`;
+    }
+    svg += `<line class="tl-now" id="tlNow" x1="${x(0)}" x2="${x(0)}" y1="${top - 2}" y2="${axisY}"></line></svg>`;
+
+    host.innerHTML = svg +
+      `<p class="tl-note">Зелёным — связь есть, красным — перерыв. Короткие перерывы нарисованы не тоньше ${GAP_MIN_PX} пикселей, иначе их не видно. Белая черта — время на глобусе.</p>`;
+    host.dataset.labelW = labelW;
+    host.dataset.width = W;
+    host.querySelectorAll(".tl-row").forEach(g =>
+      g.addEventListener("click", () => handlers.select(Number(g.dataset.i))));
+
+    renderAccessDetail(cities[selected] || cities[0], handlers);
+  }
+
+  /** Двигает отметку текущего времени глобуса по линейке, не перерисовывая её. */
+  function moveTimelineMarker(tSec) {
+    const host = $("timeline"), line = $("tlNow");
+    if (!line) return;
+    const labelW = Number(host.dataset.labelW), W = Number(host.dataset.width);
+    const minutes = ((tSec / 60) % DAY_MIN + DAY_MIN) % DAY_MIN;
+    const xx = labelW + ((W - labelW - 8) * minutes) / DAY_MIN;
+    line.setAttribute("x1", xx);
+    line.setAttribute("x2", xx);
+  }
+
+  /**
+   * Отчёт по одному городу, как Access report в STK: сводка и перерывы по времени.
+   * Кнопка «Показать» ставит глобус на начало перерыва: видно, почему связи нет.
+   */
+  function renderAccessDetail(city, handlers) {
+    const host = $("accessDetail");
+    if (!city) { host.innerHTML = ""; return; }
+    const off = city.gaps.reduce((a, [f, t]) => a + t - f, 0);
+    let summary;
+    if (city.continuous) summary = "Связь весь день без перерывов.";
+    else if (city.availability === 0) summary = "Связи нет весь день: ни один спутник не поднимается выше рабочего угла места.";
+    else summary = `Связь ${f.num(Math.floor(city.availability * 1000) / 10, 1)} % суток. ` +
+      `Перерывов: ${city.gaps.length}, самый долгий ${f.minutes(city.maxGapMin, false)}, ` +
+      `всего без связи ${f.minutes(off, false)}.`;
+
+    const LIMIT = 12;
+    const showAll = host.dataset.all === city.name;
+    const rows = (showAll ? city.gaps : city.gaps.slice(0, LIMIT)).map(([from, to], k) =>
+      `<tr><td class="n">${k + 1}</td><td class="n">${hhmm(from)}</td><td class="n">${hhmm(to)}</td>` +
+      `<td class="n">${f.minutes(to - from, false)}</td>` +
+      `<td><button type="button" class="tl-go" data-t="${from}">Показать</button></td></tr>`).join("");
+    const more = city.gaps.length > LIMIT
+      ? `<button type="button" class="tl-more">${showAll ? "Свернуть" : "Показать все " + city.gaps.length}</button>` : "";
+
+    host.innerHTML = `<h4>${esc(city.name)}</h4><p>${summary}</p>` +
+      (city.gaps.length && city.availability > 0
+        ? `<table class="readout conv access-table"><thead><tr><th class="n">№</th><th class="n">Начало</th>` +
+          `<th class="n">Конец</th><th class="n">Длится</th><th></th></tr></thead><tbody>${rows}</tbody></table>${more}`
+        : "");
+    host.querySelectorAll(".tl-go").forEach(b =>
+      b.addEventListener("click", () => handlers.goto(Number(b.dataset.t))));
+    const m = host.querySelector(".tl-more");
+    if (m) m.addEventListener("click", () => {
+      host.dataset.all = showAll ? "" : city.name;
+      renderAccessDetail(city, handlers);
+    });
   }
 
   /** Легенда карты: шкала доступности и обозначения слоёв. */
@@ -362,7 +562,9 @@
     $("scale").innerHTML =
       `<span class="scale-ramp"><span>связь всё время</span>${steps}<span>связи нет</span></span>` +
       `<span class="scale-key"><i style="background:var(--sat)"></i>спутник</span>` +
-      `<span class="scale-key"><i style="background:var(--foot)"></i>рабочая зона</span>`;
+      `<span class="scale-key"><i style="background:var(--foot)"></i>рабочая зона</span>` +
+      `<span class="scale-key"><i class="city-dot"></i>терминал в городе</span>` +
+      `<span class="scale-key"><i class="track-key"></i>проекции орбит в текущий момент</span>`;
   }
 
   /* ================= Лист формул ================= */
@@ -503,7 +705,7 @@
     }
     let html = `<thead><tr>
         <th>Время</th><th>Группировка</th><th class="n">Аппаратов</th>
-        <th class="n">Непрерывно</th><th class="n">Перерыв p99</th><th class="n">Запас</th>
+        <th class="n">Непрерывно</th><th class="n">Перерыв p99</th><th class="n">Скорость на краю</th>
         <th>ТЗ</th><th></th></tr></thead><tbody>`;
 
     entries.forEach((e, i) => {
@@ -516,7 +718,7 @@
         <td class="n">${f.num(e.metrics.satCount, 0)}</td>
         <td class="n">${f.num(e.metrics.continuousShare, 1)} %</td>
         <td class="n">${f.num(e.metrics.gapP99Min, 1)} мин</td>
-        <td class="n">${f.signed(e.metrics.edgeMarginDb, 1)} дБ</td>
+        <td class="n">${f.num(e.metrics.edgeRateMbps, 0)} Мбит/с</td>
         <td class="${e.passed ? "passed" : "failed"}">${e.passed ? "выполнено" : "нет"}</td>
         <td><button type="button" class="restore" data-i="${i}">Вернуть</button></td>
       </tr>`;
@@ -684,7 +886,8 @@
     buildControls, syncControls, updatePhasingLimit, buildPresets, markPreset,
     buildSegmentedInto, syncSegmentedInto,
     renderRequirements, setCoverageBusy, renderBestNote, renderOrbitReadout, renderLinkReadout,
-    renderBudget, renderScale, renderFormulas, renderSelftest,
+    renderBudget, renderCities, renderTimeline, moveTimelineMarker, renderScale, renderFormulas,
+    renderSelftest, renderLinkFacts,
     renderConvergence, renderConvergenceProgress,
     renderBenchVars, renderBenchResult, renderBenchLog, renderCheckpoints,
     buildSweepSelectors, renderSweepTable, renderJournal, toast, esc

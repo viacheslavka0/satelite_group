@@ -11,6 +11,8 @@
   3. связь в городах — своим прямым перебором «город × спутник» на рабочем угле места приложения;
   4. (terminal-redesign) трассы спутников — своими формулами подспутниковой точки, плюс два
      эталона: наибольшая широта трассы равна наклонению, за виток трасса сдвигается на (Ω̇ − ω⊕)·T;
+     если версия учитывает поправку J2 к движению по орбите (run-app.js сообщает j2AlongTrack),
+     эталон берёт u̇ = n + ω̇ + ΔṀ из independent.py, а виток считает от узла до узла, T = 2π/u̇;
   5. (terminal-redesign) связь по времени (Access) — свои интервалы связи и перерывов по шагам
      против интервалов приложения, до шага.
 
@@ -68,9 +70,15 @@ def working_elevation(p, h, fixed):
     return hi
 
 
-def city_stats(p, el, cities, duration_s=86400, step_s=60, timeline=None):
+def u_rate(p, o, j2_along):
+    """Скорость аргумента широты: n или, если версия учитывает J2 в движении по орбите, n + ω̇ + ΔṀ."""
+    return o["uDotJ2"] if (j2_along and p.get("useJ2", True)) else o["n"]
+
+
+def city_stats(p, el, cities, duration_s=86400, step_s=60, timeline=None, j2_along=False):
     """Связь в городах прямым перебором, своей орбитой и своей схемой Уокера."""
     o = I.orbit(p["altitudeKm"], p["inclinationDeg"])
+    ud = u_rate(p, o, j2_along)
     ci, si = math.cos(math.radians(p["inclinationDeg"])), math.sin(math.radians(p["inclinationDeg"]))
     cos_lam = math.cos(I.central_angle(p["altitudeKm"], el))
     sats = [(math.radians(r), math.radians(u)) for r, u in I.walker(p)]
@@ -85,7 +93,7 @@ def city_stats(p, el, cities, duration_s=86400, step_s=60, timeline=None):
         t = k * step_s
         sv = []
         for raan0, u0 in sats:
-            W, u = raan0 + node_rate * t, u0 + o["n"] * t
+            W, u = raan0 + node_rate * t, u0 + ud * t
             sv.append((math.cos(W) * math.cos(u) - math.sin(W) * math.sin(u) * ci,
                        math.sin(W) * math.cos(u) + math.cos(W) * math.sin(u) * ci, math.sin(u) * si))
         for i, (px, py, pz) in enumerate(pts):
@@ -113,12 +121,12 @@ def intervals(series, value, step_s=60):
     return out
 
 
-def subsatellite(p, raan0_rad, u0_rad, t):
-    """Подспутниковая точка своими формулами: узел в земной системе Ω0 + (Ω̇ − ω⊕)t, u = u0 + n t."""
+def subsatellite(p, raan0_rad, u0_rad, t, j2_along=False):
+    """Подспутниковая точка своими формулами: узел в земной системе Ω0 + (Ω̇ − ω⊕)t, u = u0 + u̇ t."""
     o = I.orbit(p["altitudeKm"], p["inclinationDeg"])
     i = math.radians(p["inclinationDeg"])
     W = raan0_rad + ((o["raanDot"] if p.get("useJ2", True) else 0.0) - I.OMEGA_E) * t
-    u = u0_rad + o["n"] * t
+    u = u0_rad + u_rate(p, o, j2_along) * t
     x = math.cos(W) * math.cos(u) - math.sin(W) * math.sin(u) * math.cos(i)
     y = math.sin(W) * math.cos(u) + math.cos(W) * math.sin(u) * math.cos(i)
     z = math.sin(u) * math.sin(i)
@@ -162,6 +170,8 @@ def main():
                           "--cases-file", os.path.join(HERE, "cases-terminal.json"), "--tracks"],
                          check=True, capture_output=True, text=True).stdout
     app = json.loads(out)
+    j2_along = any(c.get("j2AlongTrack") for c in app["cases"].values())
+    print(f"   движение по орбите в этой версии: {'с поправкой J2 (u̇ = n + ω̇ + ΔṀ)' if j2_along else 'кеплеровское (u̇ = n)'}")
     cities = None
     src = open(os.path.join(ROOT_APP, "js", "config.js"), encoding="utf-8").read()
     cities = [{"name": m.group(1), "lat": float(m.group(2)), "lon": float(m.group(3))}
@@ -183,7 +193,7 @@ def main():
         if case["cities"]:
             eff = case["top"]["effectiveElevationDeg"]
             series = [[] for _ in cities]
-            mine = city_stats(p, eff, cities, timeline=series)
+            mine = city_stats(p, eff, cities, timeline=series, j2_along=j2_along)
             worst_a = max(abs(a["availability"] - b["availability"]) for a, b in zip(mine, case["cities"]))
             worst_g = max(abs(a["maxGapMin"] - b["maxGapMin"]) for a, b in zip(mine, case["cities"]))
             all_ok &= row("города: доля времени, наибольшее Δ", 0, worst_a, 1e-12, "доли")
@@ -201,7 +211,7 @@ def main():
             for tr in case["tracks"]:
                 for k, (lon, lat) in enumerate(tr["points"]):
                     t = tr["t0"] + (tr["t1"] - tr["t0"]) * k / tr["steps"]
-                    mlon, mlat = subsatellite(p, tr["raan0"], tr["u0"], t)
+                    mlon, mlat = subsatellite(p, tr["raan0"], tr["u0"], t, j2_along)
                     worst = max(worst, abs(wrap180(lon - mlon)) * math.cos(math.radians(mlat)), abs(lat - mlat))
             # Допуск 1e-5° (около метра на поверхности): радиус Земли в эталоне на 3 см
             # отличается от радиуса в программе, за виток это даёт ~2e-6°.
@@ -211,7 +221,8 @@ def main():
                 all_ok &= row("трассы: наибольшая широта против наклонения", p["inclinationDeg"], lat_max,
                               360 / 120 / 2 + 1e-9, "°")
             o = I.orbit(p["altitudeKm"], p["inclinationDeg"])
-            shift_ref = wrap180(math.degrees(((o["raanDot"] if p.get("useJ2", True) else 0) - I.OMEGA_E) * o["T"]))
+            t_node = 2 * math.pi / u_rate(p, o, j2_along)     # виток от узла до узла
+            shift_ref = wrap180(math.degrees(((o["raanDot"] if p.get("useJ2", True) else 0) - I.OMEGA_E) * t_node))
             tr0 = case["tracks"][0]
             # начало и конец витка: точки 0 и 120; спутник с u0 сдвигается так же, как узел
             shift_app = wrap180(tr0["points"][-1][0] - tr0["points"][0][0])

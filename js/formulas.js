@@ -25,9 +25,8 @@
     const a = RE + s.altitudeKm;
     const eps = s.minElevationDeg;
     const nMean = App.orbit.meanMotion(s.altitudeKm);
-    const F = Math.pow(10, s.satNoiseFigureDb / 10);
-    const Tsys = App.link.systemNoiseTempK(s);
-    const bandwidthHz = s.bandwidthKHz * 1000;
+    const bandwidthHz = s.bandwidthMHz * 1e6;
+    const e = r.edge, epsS = n(eps, 0) + "°";
 
     return [
       {
@@ -37,7 +36,10 @@
           { name: "Большая полуось",
             general: "a = R + h",
             substituted: `${n(RE, 1)} + ${n(s.altitudeKm, 0)}`,
-            result: `${n(a, 1)} км` },
+            result: `${n(a, 1)} км`,
+            source: `Высота отсчитывается от среднего радиуса Земли. В STK и в большинстве пропагаторов её считают от экватора: ` +
+              `hэкв = a − ${n(C.EARTH_EQ_RADIUS_KM, 3)} = ${n(r.semiMajorAxisKm - C.EARTH_EQ_RADIUS_KM, 1)} км. ` +
+              `Чтобы повторить здесь орбиту из STK, к её высоте прибавляют ${n(C.EARTH_EQ_RADIUS_KM - RE, 1)} км.` },
           { name: "Среднее движение",
             general: "n = √(μ / a³)",
             substituted: `√(${n(C.MU_KM3_S2, 1)} / ${n(a, 0)}³)`,
@@ -54,7 +56,14 @@
             general: "Ω̇ = −3/2 · J₂ · n · (Rэ / a)² · cos i",
             substituted: `−1,5 · ${f.sci(C.J2, 4)} · ${f.sci(nMean, 3)} · (${n(C.EARTH_EQ_RADIUS_KM, 1)}/${n(a, 0)})² · cos ${n(s.inclinationDeg, 1)}°`,
             result: `${f.signed(r.nodalDegPerDay, 2)} °/сут`,
-            source: s.useJ2 ? null : "Учёт J₂ сейчас выключен: в расчёте положений эта поправка не применяется." }
+            source: s.useJ2 ? null : "Учёт J₂ сейчас выключен: в расчёте положений эта поправка не применяется." },
+          { name: "Скорость движения по орбите",
+            general: "u̇ = n · [1 + 3/4 · J₂ · (Rэ / a)² · (6 − 8 sin² i)]",
+            substituted: `${n(nMean / C.DEG * 86400, 2)} °/сут · [1 + 0,75 · ${f.sci(C.J2, 4)} · (${n(C.EARTH_EQ_RADIUS_KM, 1)}/${n(a, 0)})² · (6 − 8 sin² ${n(s.inclinationDeg, 1)}°)]`,
+            result: `${n(r.argLatDegPerDay, 2)} °/сут`,
+            source: s.useJ2
+              ? "Сжатие Земли поправляет и аргумент перицентра, и среднюю аномалию (Vallado, 2013, ур. 9-39 и 9-41); на круговой орбите поправки складываются. При наклонении 60° поправка равна нулю."
+              : "Учёт J₂ сейчас выключен: спутник движется со скоростью n = " + n(nMean / C.DEG * 86400, 2) + " °/сут." }
         ]
       },
       {
@@ -62,13 +71,13 @@
         note: "Граница зоны определяется углом места. Форма луча антенны не моделируется.",
         rows: [
           { name: "Рабочий угол места",
-            general: "εраб = max( εзаявл , угол, где запас = 0 )",
+            general: "εраб = max( εзаявл , угол, где скорость = требуемой )",
             substituted: `max( ${n(s.minElevationDeg, 0)}° , ` +
               (r.workingElevationDeg === null ? "связь не замыкается" : `${n(r.workingElevationDeg, 1)}°`) + " )",
             result: `${n(r.effectiveElevationDeg, 1)}°`,
             source: r.geometryLimited
-              ? "Ниже этого угла спутник виден, но телефон до него не дотягивается, поэтому покрытие считается по нему, а не по заявленному."
-              : "Совпадает с заявленным: запас по линии есть во всей зоне." },
+              ? "Ниже этого угла спутник виден, но терминал не получает нужную скорость, поэтому покрытие считается по нему, а не по заявленному."
+              : "Совпадает с заявленным: нужная скорость есть во всей зоне." },
           { name: "Угловой радиус зоны",
             general: "λ = arccos( R/(R+h) · cos ε ) − ε",
             substituted: `arccos( ${n(RE, 0)}/${n(a, 0)} · cos ${n(r.effectiveElevationDeg, 1)}° ) − ${n(r.effectiveElevationDeg, 1)}°`,
@@ -124,50 +133,50 @@
         ] : []
       },
       {
-        title: "Линия «телефон → спутник»",
-        note: "Обратная линия: она слабее прямой, потому что у телефона 0,2 Вт и антенна с отрицательным усилением.",
+        title: "Линия «терминал → спутник»",
+        note: "Обратная линия в записи через добротность G/T приёмника спутника. Все статьи — на краю зоны, при заявленном угле места.",
         rows: [
-          { name: "ЭИИМ телефона",
-            general: "ЭИИМ = Pпрд + Gтел",
-            substituted: `${n(s.phoneTxDbm, 0)} + (${n(s.phoneGainDbi, 1)})`,
-            result: `${n(r.edge.eirpDbm, 1)} дБм` },
+          { name: "Потери плоской антенны на отклонение луча",
+            general: "Lскан = −10 · n · lg(sin ε)   (плоская антенна; у следящей 0)",
+            substituted: s.termAntenna === "flat"
+              ? `−10 · ${n(App.LINK_FIXED.SCAN_LOSS_EXPONENT, 0)} · lg(sin ${epsS})`
+              : "следящая зеркальная антенна",
+            result: `${n(e.scanLossDb, 2)} дБ` },
+          { name: "ЭИИМ терминала",
+            general: "ЭИИМ = Pпрд + Gтерм − Lскан",
+            substituted: `${n(s.termTxDbm, 0)} + ${n(s.termGainDbi, 1)} − ${n(e.scanLossDb, 2)}`,
+            result: `${n(e.eirpDbm, 2)} дБм` },
           { name: "Потери в свободном пространстве",
-            general: "Lсв = 20·lg d[км] + 20·lg f[МГц] + 32,44",
-            substituted: `20·lg ${n(r.edge.distanceKm, 1)} + 20·lg ${n(s.freqMHz, 0)} + 32,44`,
-            result: `${n(r.edge.pathLossDb, 2)} дБ` },
-          { name: "Мощность на входе приёмника",
-            general: "Pпр = ЭИИМ + Gсп − Lсв − Lдоп",
-            substituted: `${n(r.edge.eirpDbm, 1)} + ${n(s.satGainDbi, 1)} − ${n(r.edge.pathLossDb, 2)} − ${n(s.extraLossDb, 1)}`,
-            result: `${n(r.edge.rxPowerDbm, 2)} дБм` },
-          { name: "Системная шумовая температура",
-            general: "Tсис = Tант + T₀·(F − 1),   F = 10^(NF/10)",
-            substituted: `${n(s.antennaTempK, 0)} + 290·(${n(F, 3)} − 1)`,
-            result: `${n(Tsys, 1)} К` },
-          { name: "Спектральная плотность шума",
-            general: "N₀ = 10·lg(k · Tсис) + 30",
-            substituted: `10·lg(${f.sci(C.BOLTZMANN_J_K, 3)} · ${n(Tsys, 1)}) + 30`,
-            result: `${n(r.edge.n0DbmHz, 2)} дБм/Гц` },
-          { name: "Мощность шума в полосе",
-            general: "Pш = N₀ + 10·lg B[Гц]",
-            substituted: `${n(r.edge.n0DbmHz, 2)} + 10·lg ${n(bandwidthHz, 0)}`,
-            result: `${n(r.edge.noiseDbm, 2)} дБм` },
+            general: `Lсв = 20·lg d[км] + 20·lg f[ГГц] + ${n(C.FSPL_DB_KM_GHZ, 2)}`,
+            substituted: `20·lg ${n(e.distanceKm, 1)} + 20·lg ${n(s.freqGHz, 1)} + ${n(C.FSPL_DB_KM_GHZ, 2)}`,
+            result: `${n(e.pathLossDb, 2)} дБ`,
+            source: `${n(C.FSPL_DB_KM_GHZ, 3)} = 20·lg(4π·10¹²/c), c в м/с.` },
+          { name: "Атмосфера и дождь",
+            general: "Lатм = (Aатм + Aдождь) / sin ε",
+            substituted: `(${n(App.LINK_FIXED.ATM_ZENITH_DB, 1)} + ${n(s.rainZenithDb, 1)}) / sin ${epsS}`,
+            result: `${n(e.atmLossDb, 2)} дБ` },
+          { name: "Отношение несущая/шум",
+            general: "C/N₀ = ЭИИМ − 30 − Lсв − Lатм + G/T − 10·lg k",
+            substituted: `${n(e.eirpDbm, 2)} − 30 − ${n(e.pathLossDb, 2)} − ${n(e.atmLossDb, 2)} + ${n(s.satGOverTDbK, 1)} + ${n(-C.BOLTZMANN_DBW_K_HZ, 2)}`,
+            result: `${n(e.cn0DbHz, 2)} дБ·Гц` },
           { name: "Отношение сигнал/шум на краю зоны",
-            general: "ОСШ = Pпр − Pш",
-            substituted: `${n(r.edge.rxPowerDbm, 2)} − (${n(r.edge.noiseDbm, 2)})`,
-            result: `${n(r.edge.snrDb, 2)} дБ` },
-          { name: "Запас по линии",
+            general: "ОСШ = C/N₀ − 10·lg B[Гц]",
+            substituted: `${n(e.cn0DbHz, 2)} − 10·lg ${n(bandwidthHz, 0)}`,
+            result: `${n(e.snrDb, 2)} дБ` },
+          { name: "Скорость на краю зоны",
+            general: "R = B · log₂(1 + ОСШ)",
+            substituted: `${n(s.bandwidthMHz, 0)} МГц · log₂(1 + 10^(${n(e.snrDb, 2)}/10))`,
+            result: `${n(e.rateMbps, 1)} Мбит/с`,
+            source: "Предел Шеннона: верхняя граница. Реальные схемы модуляции и кодирования дают меньше." },
+          { name: "ОСШ, нужное для требуемой скорости",
+            general: "ОСШтреб = 10·lg(2^(Rтреб/B) − 1)",
+            substituted: `10·lg(2^(${n(App.SERVICE.edgeRateMbps, 0)}/${n(s.bandwidthMHz, 0)}) − 1)`,
+            result: `${n(e.requiredSnrDb, 2)} дБ` },
+          { name: "Запас по ОСШ",
             general: "запас = ОСШ − ОСШтреб",
-            substituted: `${n(r.edge.snrDb, 2)} − (${n(s.requiredSnrDb, 1)})`,
-            result: `${f.signed(r.edge.marginDb, 2)} дБ` },
-          { name: "Добротность приёмного тракта",
-            general: "G/T = Gсп − 10·lg Tсис",
-            substituted: `${n(s.satGainDbi, 1)} − 10·lg ${n(Tsys, 1)}`,
-            result: `${f.signed(r.gOverTDbK, 2)} дБ/К` },
-          { name: "Предел Шеннона в этой полосе",
-            general: "C = B · log₂(1 + ОСШ)",
-            substituted: `${n(bandwidthHz / 1000, 0)} кГц · log₂(1 + 10^(${n(r.edge.snrDb, 2)}/10))`,
-            result: `${n(r.edge.shannonMbps, 3)} Мбит/с`,
-            source: "Верхняя граница без учёта кодирования и помех: реальная скорость ниже." }
+            substituted: `${n(e.snrDb, 2)} − (${n(e.requiredSnrDb, 2)})`,
+            result: `${f.signed(e.marginDb, 2)} дБ`,
+            source: "Запас ≥ 0 — то же самое, что скорость на краю не ниже требуемой." }
         ]
       },
       {
@@ -184,7 +193,7 @@
             result: `${n(2 * r.delayMsOneWay, 2)} мс` },
           { name: "Доплеровский сдвиг на краю зоны",
             general: "fд = f · (v/c) · R/(R+h) · cos ε",
-            substituted: `${n(s.freqMHz, 0)} МГц · ${n(r.speedKmS, 3)}/${n(C.LIGHT_SPEED_KM_S, 0)} · ${n(RE, 0)}/${n(a, 0)} · cos ${n(eps, 0)}°`,
+            substituted: `${n(s.freqGHz, 1)} ГГц · ${n(r.speedKmS, 3)}/${n(C.LIGHT_SPEED_KM_S, 0)} · ${n(RE, 0)}/${n(a, 0)} · cos ${n(eps, 0)}°`,
             result: `±${n(r.dopplerKHzEdge, 2)} кГц` }
         ]
       }
