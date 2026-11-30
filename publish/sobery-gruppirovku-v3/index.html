@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      «Собери группировку» — учебный расчётный инструмент. Вариант для абонентских терминалов,
+      оформление в цветах Бюро 1440. Открывается двойным кликом по файлу, сервер и установка не нужны.
+      Порядок подключения скриптов важен: каждый следующий файл опирается на предыдущие.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>Собери группировку · терминалы</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Шрифты грузятся без блокировки показа: если Google недоступен или медленный,
+         страница сразу рисуется системным шрифтом, а Manrope и Unbounded подхватятся позже. -->
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap"
+          rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap" rel="stylesheet" /></noscript>
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#results">Перейти к результатам</a>
+
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <h1>Собери группировку</h1>
+          <p>Низкоорбитальная связь для абонентских терминалов по всей России</p>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="actLink" class="btn btn-ghost">Ссылка на расчёт</button>
+          <button type="button" id="actReport" class="btn btn-ghost expert-only">Отчёт в CSV</button>
+          <button type="button" id="actReset" class="btn btn-ghost">Сбросить</button>
+        </div>
+      </header>
+
+      <!-- ================= Параметры: прокручиваются сами по себе ================= -->
+      <aside class="controls" aria-label="Параметры расчёта">
+        <section class="group-box">
+          <h2>Сценарий</h2>
+          <div class="presets" id="presets"></div>
+        </section>
+
+        <section class="group-box">
+          <h2>Группировка</h2>
+          <div id="controlsOrbit"></div>
+        </section>
+
+        <section class="group-box">
+          <h2>Линия «терминал → спутник»</h2>
+          <div id="controlsLink"></div>
+          <div class="link-facts student-only" id="linkFacts"></div>
+        </section>
+
+        <section class="group-box expert-only">
+          <h2>Модель</h2>
+          <div class="model-opts">
+            <label class="opt">
+              <input type="checkbox" id="optJ2" />
+              <span>Учитывать сжатие Земли (J<sub>2</sub>)</span>
+            </label>
+            <p class="opt-note" id="windowNote"></p>
+          </div>
+        </section>
+
+        <button type="button" class="mode-toggle" id="modeToggle" aria-pressed="false">Режим эксперта</button>
+      </aside>
+
+      <div class="workspace">
+        <!-- ================= Глобус: всегда на виду ================= -->
+        <section class="stage" aria-label="Глобус с группировкой">
+          <div class="globe-wrap">
+            <canvas id="globe" width="720" height="720"
+                    aria-label="Глобус с группировкой. Перетащите, чтобы повернуть."></canvas>
+            <div class="progress" id="progress" hidden><span></span></div>
+          </div>
+          <div class="globe-bar">
+            <div class="transport">
+              <button type="button" class="btn btn-ghost btn-play" id="play" aria-pressed="true">Пауза</button>
+              <div class="seg seg-sm" id="speedSeg" role="group" aria-label="Скорость времени"></div>
+              <span class="clock" id="clock">T+00:00</span>
+            </div>
+            <div class="layers">
+              <label class="opt opt-sm"><input type="checkbox" id="layFoot" checked /><span>Рабочие зоны</span></label>
+              <label class="opt opt-sm"><input type="checkbox" id="layGrid" checked /><span>Доступность</span></label>
+              <label class="opt opt-sm"><input type="checkbox" id="layTrack" checked /><span>Орбиты</span></label>
+            </div>
+          </div>
+          <div class="scale" id="scale" aria-hidden="true"></div>
+        </section>
+
+        <!-- ================= Результаты ================= -->
+        <main class="panel" id="results">
+          <section class="tz" aria-label="Техническое задание">
+            <div class="tz-head">
+              <h2>Техническое задание</h2>
+              <span class="tz-verdict" id="tzVerdict" aria-live="polite"></span>
+            </div>
+            <table class="tz-table" id="tzTable"></table>
+            <p class="tz-warn" id="elevationNote" hidden></p>
+            <div class="tz-cost">
+              <span class="tz-cost-value" id="satCount">—</span>
+              <span class="tz-cost-label">аппаратов на орбите — цена решения</span>
+              <span class="tz-cost-best" id="bestNote"></span>
+            </div>
+          </section>
+
+          <div class="viewtabs" role="tablist" aria-label="Разделы">
+            <button role="tab" id="tabTask" aria-controls="viewTask" aria-selected="true">Задание</button>
+            <button role="tab" id="tabSummary" aria-controls="viewSummary" aria-selected="false" tabindex="-1">Итоги</button>
+            <button role="tab" id="tabLink" aria-controls="viewLink" aria-selected="false" tabindex="-1">Линия</button>
+            <button role="tab" id="tabSweep" aria-controls="viewSweep" aria-selected="false" tabindex="-1">Зависимость</button>
+            <button role="tab" id="tabCheck" class="expert-only" aria-controls="viewCheck" aria-selected="false" tabindex="-1">Прогнозы</button>
+            <button role="tab" id="tabLog" aria-controls="viewLog" aria-selected="false" tabindex="-1">Журнал</button>
+            <button role="tab" id="tabHelp" aria-controls="viewHelp" aria-selected="false" tabindex="-1">Формулы</button>
+          </div>
+
+          <!-- ---- Задание ---- -->
+          <section class="view" id="viewTask" role="tabpanel" aria-labelledby="tabTask">
+            <div class="prose">
+              <p>Задача такая же, как у инженера, который проектирует систему спутниковой связи.
+                 Заказчик задаёт зону обслуживания, непрерывность связи и скорость, которую должен
+                 получать абонентский терминал. Цена решения — число аппаратов: каждый нужно
+                 построить, запустить и поддерживать.</p>
+              <h3>Порядок работы</h3>
+              <p>Правило одно: меняйте один параметр за раз и сначала скажите вслух, что ожидаете.
+                 После каждого шага — строка в журнал: что сделали и что узнали.</p>
+              <ol>
+                <li><b>Достаньте до Арктики.</b> На «Стартовой» почти половина страны не видит ни одного
+                    спутника. Меняйте только наклонение, пока связь не появится у всех терминалов
+                    в городах, от Калининграда до Анадыря.
+                    <span class="ask">Предскажите: какое наклонение нужно, чтобы связь была в Диксоне на 73,5° с. ш.?</span></li>
+                <li><b>Больше спутников.</b> Связь есть везде, но с перерывами. Сравните два способа:
+                    удвоить спутники в плоскости или удвоить число плоскостей. На вкладке «Итоги» видно,
+                    когда именно у каждого города перерывы, а кнопка «Показать» ставит глобус на этот момент.
+                    <span class="ask">Предскажите: что поможет сильнее?</span></li>
+                <li><b>Увеличьте зону.</b> Даже 144 спутников мало для непрерывной связи. Опустите
+                    минимальный угол места, найдите, где задание выполняется, и уменьшайте число спутников.
+                    <span class="ask">Предскажите: во сколько раз вырастет площадь зоны, если опустить угол с 25° до 10°?</span></li>
+                <li><b>Поднимите орбиту.</b> Выше орбита — шире зона. Найдите высоту, на которой скорость
+                    у края зоны перестаёт дотягивать до требуемой; смотрите вкладку «Линия».
+                    <span class="ask">Предскажите: что ограничит высоту?</span></li>
+                <li><b>Пошёл дождь.</b> Поставьте ослабление в дожде 3 дБ. Что стало со скоростью
+                    и покрытием? Попробуйте следящую антенну.
+                    <span class="ask">Предскажите: сколько отнимут 3 дБ «в зените» у спутника на 6° над горизонтом?</span></li>
+                <li><b>Соревнование.</b> Выполните ТЗ в дождь 3 дБ наименьшим числом спутников. Удачные
+                    попытки записывайте в журнал, лучшую отправьте кнопкой «Ссылка на расчёт». На вкладке
+                    «Зависимость» можно построить график по решающему параметру.</li>
+              </ol>
+              <h3>Главное противоречие</h3>
+              <p>Чем ниже над горизонтом разрешено работать, тем шире зона одного спутника и тем
+                 меньше их нужно. Но у края зоны трасса длиннее, путь сквозь атмосферу и дождь
+                 толще, а плоская антенна на крыше смотрит вбок и теряет усиление — скорость
+                 падает. Между этими краями и лежит ответ; где именно, зависит от антенны
+                 терминала и от погоды, на которую рассчитана система.</p>
+              <h3>Что записать в журнал</h3>
+              <p>Каждую попытку, которая чему-то научила: не только удачную. В конце занятия
+                 выгрузите журнал в CSV — это и есть результат вашей работы. Ссылку на лучшее
+                 решение можно скопировать кнопкой «Ссылка на расчёт».</p>
+            </div>
+          </section>
+
+          <!-- ---- Итоги ---- -->
+          <section class="view" id="viewSummary" role="tabpanel" aria-labelledby="tabSummary" hidden>
+            <div class="cities-head">
+              <h3>Терминалы в городах</h3>
+              <span id="citySummary" aria-live="polite"></span>
+            </div>
+            <div class="timeline" id="timeline" aria-label="Связь в городах по времени за сутки"></div>
+            <div class="access" id="accessDetail" aria-live="polite"></div>
+            <table class="readout conv cities" id="cityTable"></table>
+            <details class="more-numbers">
+              <summary>Все числа орбиты и покрытия</summary>
+              <table class="readout" id="readoutOrbit"></table>
+            </details>
+          </section>
+
+          <section class="view" id="viewLink" role="tabpanel" aria-labelledby="tabLink" hidden>
+            <figure class="figure">
+              <figcaption>Скорость терминала в зависимости от угла места спутника над горизонтом</figcaption>
+              <svg id="chart" viewBox="0 0 760 340" role="img"
+                   aria-label="График скорости терминала"></svg>
+            </figure>
+            <table class="readout" id="readoutLink"></table>
+            <details class="more-numbers">
+              <summary>Бюджет линии по статьям</summary>
+              <table class="budget" id="budget"></table>
+            </details>
+          </section>
+
+          <section class="view" id="viewSweep" role="tabpanel" aria-labelledby="tabSweep" hidden>
+            <p class="view-intro">
+              Параметрический анализ: один параметр меняется по сетке значений, остальные остаются
+              как есть. Так видно не отдельную точку, а зависимость целиком — например, как доля
+              непрерывной связи зависит от наклонения.
+            </p>
+            <div class="sweep-form">
+              <label class="field">
+                <span>Параметр</span>
+                <select id="sweepParam"></select>
+              </label>
+              <label class="field field-num">
+                <span>От</span>
+                <input type="number" id="sweepFrom" />
+              </label>
+              <label class="field field-num">
+                <span>До</span>
+                <input type="number" id="sweepTo" />
+              </label>
+              <label class="field field-num">
+                <span>Точек</span>
+                <input type="number" id="sweepCount" min="3" max="40" step="1" value="15" />
+              </label>
+              <label class="field">
+                <span>Величина</span>
+                <select id="sweepMetric"></select>
+              </label>
+              <button type="button" class="btn btn-primary" id="sweepRun">Построить</button>
+              <button type="button" class="btn" id="sweepCsv" disabled>Таблица · CSV</button>
+            </div>
+            <figure class="figure">
+              <figcaption id="sweepCaption">График ещё не построен: выберите параметр и величину</figcaption>
+              <svg id="sweepChart" viewBox="0 0 760 340" role="img" aria-label="График зависимости"></svg>
+            </figure>
+            <table class="readout" id="sweepTable"></table>
+          </section>
+
+          <section class="view" id="viewCheck" role="tabpanel" aria-labelledby="tabCheck" hidden>
+            <p class="view-intro">
+              Сначала называете число сами, потом смотрите, что даёт расчёт. Промах здесь не ошибка,
+              а материал: расхождение между интуицией и расчётом и есть то, ради чего стоит занятие.
+              Отвечать можно в любом порядке.
+            </p>
+            <div class="check-bar">
+              <span class="check-score" id="checkScore"></span>
+              <button type="button" class="btn" id="checkCsv">Прогнозы · CSV</button>
+              <button type="button" class="btn" id="checkReset">Начать заново</button>
+            </div>
+            <div id="checkList"></div>
+          </section>
+
+          <section class="view" id="viewLog" role="tabpanel" aria-labelledby="tabLog" hidden>
+            <p class="view-intro">
+              Журнал хранит попытки вместе с параметрами и результатом. В конце занятия
+              его можно выгрузить таблицей и сдать вместе с выводами.
+            </p>
+            <div class="log-form">
+              <label class="field field-grow">
+                <span>Что проверяли этой попыткой</span>
+                <input type="text" id="logNote" maxlength="200"
+                       placeholder="Например: подняли наклонение до 75°, чтобы закрыть Диксон" />
+              </label>
+              <button type="button" class="btn btn-primary" id="logAdd">Записать попытку</button>
+              <button type="button" class="btn" id="logCsv">Журнал · CSV</button>
+              <button type="button" class="btn" id="logClear">Очистить</button>
+            </div>
+            <table class="log" id="logTable"></table>
+          </section>
+
+          <!-- ---- Справка ---- -->
+          <section class="view" id="viewHelp" role="tabpanel" aria-labelledby="tabHelp" hidden>
+            <section class="bench expert-only" aria-label="Строка вычислений">
+              <div class="bench-head">
+                <h2>Строка вычислений</h2>
+                <button type="button" class="bench-toggle" id="benchVarsToggle" aria-expanded="false">
+                  Какие есть величины
+                </button>
+              </div>
+              <div class="bench-row">
+                <input type="text" id="benchInput" autocomplete="off" spellcheck="false"
+                       placeholder="например: d / c * 1000" aria-label="Выражение для вычисления" />
+                <output class="bench-out" id="benchOut" for="benchInput"></output>
+                <button type="button" class="btn" id="benchSave">Записать</button>
+              </div>
+              <p class="bench-note" id="benchNote">
+                Углы в градусах. Дробная часть через запятую или точку, аргументы функций
+                через точку с запятой. Enter записывает строку.
+              </p>
+              <div class="bench-vars" id="benchVars" hidden></div>
+              <table class="bench-log" id="benchLog"></table>
+            </section>
+            <div class="docs">
+              <details id="detFormulas">
+                <summary>Лист формул с подставленными числами</summary>
+                <p class="det-note">
+                  Каждая строка показывает формулу, ту же формулу с текущими числами и результат.
+                  Любой результат программы можно пересчитать вручную, не открывая исходный код.
+                </p>
+                <div id="formulaSheet"></div>
+              </details>
+
+              <details id="detSelftest" class="expert-only">
+                <summary>Проверка модели</summary>
+                <p class="det-note">
+                  Расчётная часть сверяется с величинами, известными независимо от этой программы,
+                  сама с собой и с предельными случаями. Допуск у каждой проверки задан заранее.
+                </p>
+                <button type="button" class="btn" id="runSelftest">Запустить проверку</button>
+                <div id="selftestResult"></div>
+
+                <h3 class="det-sub">Сходимость расчёта</h3>
+                <p class="det-note">
+                  Расчёт покрытия — приближение: ответ зависит от того, как часто расставлены точки
+                  сетки и как часто берутся отсчёты по времени. Эта проверка пересчитывает текущую
+                  конфигурацию на вчетверо более густой сетке, с вдвое меньшим шагом по времени
+                  и на коротком окне, и показывает, насколько разошлись результаты.
+                </p>
+                <button type="button" class="btn" id="runConvergence">Проверить сходимость</button>
+                <div id="convergenceResult"></div>
+              </details>
+
+              <details id="detAssumptions">
+                <summary>Допущения и границы применимости</summary>
+                <div class="det-body">
+                  <h3>Что учитывается</h3>
+                  <ul>
+                    <li>Земля — шар радиусом 6371,0 км, орбиты круговые, вращение Земли равномерное.
+                        Высота орбиты отсчитывается от этого радиуса, большая полуось a = 6371,0 + h.
+                        В STK высоту обычно считают от экватора (6378,137 км), поэтому там та же
+                        орбита на 7,1 км ниже.</li>
+                    <li>Сжатие Земли (J<sub>2</sub>), если включено: прецессия восходящего узла
+                        и поправка к скорости движения спутника по орбите.
+                        Для группировки Уокера все плоскости имеют одинаковые высоту и наклонение,
+                        поэтому поправки одинаковы для всех: взаимное расположение аппаратов
+                        сохраняется, смещается вся картина целиком.</li>
+                    <li>Зона обслуживания — круг, ограниченный минимальным углом места. Если на заявленном
+                        угле места терминал не получает требуемую скорость, покрытие считается по рабочему
+                        углу: зона, где спутник виден, но скорости не хватает, в покрытие не засчитывается.</li>
+                    <li>Обратная линия «терминал → спутник»: потери в свободном пространстве, атмосфера
+                        и дождь (растут как 1/sin ε), потери плоской антенны на отклонение луча
+                        (как sin ε), добротность G/T приёмника спутника. Скорость — предел Шеннона.</li>
+                    <li>Терминалы в городах проверяются в своих точных координатах, отдельно от сетки.
+                        В ТЗ они не входят: требования заданы по площади, как в реальном проектировании.</li>
+                  </ul>
+                  <h3>Чего в модели нет</h3>
+                  <ul>
+                    <li>Сопротивления атмосферы, притяжения Луны и Солнца, давления света:
+                        на интервале до суток эти эффекты меняют картину меньше, чем шаг сетки.</li>
+                    <li>Формы и числа лучей, ёмкости спутника и распределения абонентов: спутник
+                        «слышит» терминал в любой точке зоны одинаково хорошо.</li>
+                    <li>Межспутниковых линий и наземных станций сопряжения: связь считается
+                        установленной, как только терминал получает нужную скорость.</li>
+                    <li>Прямой линии «спутник → терминал», помех, ограничений на излучение в сторону
+                        геостационарной орбиты, реальных схем модуляции и кодирования.</li>
+                    <li>Статистики дождя по регионам: ослабление задаётся одним числом для всей страны.</li>
+                  </ul>
+                  <h3>Известные погрешности</h3>
+                  <ul>
+                    <li>Сетка покрытия: шаг 1,5° по широте и 2,5° по долготе. Для конфигураций у порога
+                        ТЗ доля непрерывной связи при измельчении сетки и шага по времени меняется
+                        на величину до 1–3 процентных пунктов: проверка сходимости это показывает.</li>
+                    <li>Абсолютный максимум перерыва не сходится при измельчении сетки, поэтому в требования
+                        вынесен перцентиль (значение, не превышаемое на 99 % площади). Максимум —
+                        только диагностика.</li>
+                    <li>Окно моделирования — сутки. Более короткое окно систематически завышает
+                        покрытие, потому что расчёт начинается с момента, когда группировка
+                        идеально сфазирована.</li>
+                    <li>Закон 1/sin ε для атмосферы и дождя при углах места ниже ~10° завышает потери:
+                        дождевая ячейка имеет конечный размер. Для учебной оценки это допустимо.</li>
+                    <li>Доплеровский сдвиг посчитан для пролёта через зенит и без вращения Земли.</li>
+                    <li>Значения по умолчанию для линии взяты из открытого отчёта 3GPP, а не из характеристик
+                        конкретной системы. Это учебная модель, а не проектный расчёт.</li>
+                  </ul>
+                  <h3>Источники</h3>
+                  <ul>
+                    <li>Параметры линии: 3GPP TR 38.821 V16.1.0 — табл. 6.1.1.1-3 (терминал VSAT: 2 Вт,
+                        43,2 дБи, апертура 60 см), табл. 6.1.1.1-1 (спутник LEO, Ka-диапазон, Set-1:
+                        G/T 13 дБ/К), табл. 6.1.3.2-1 (частота 30 ГГц на передачу, полоса),
+                        табл. 6.1.3.3-1 (атмосферные потери, случай SC6).</li>
+                    <li>Радиусы Земли — GRS80 (IUGG), гравитационный параметр и скорость вращения —
+                        WGS84 и IERS Conventions 2010.</li>
+                    <li>Постоянная Больцмана и скорость света — CODATA 2018.</li>
+                    <li>Коэффициент J<sub>2</sub> — модель гравитационного поля EGM96.</li>
+                    <li>Контуры суши и России — Natural Earth 1:110 млн, общественное достояние.</li>
+                  </ul>
+                </div>
+              </details>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Библиотеки и данные -->
+    <script src="js/vendor/d3.min.js"></script>
+    <script src="js/data/geo-data.js"></script>
+
+    <!-- Расчётная часть -->
+    <script src="js/format.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/orbit.js"></script>
+    <script src="js/coverage.js"></script>
+    <script src="js/link-budget.js"></script>
+    <script src="js/model.js"></script>
+    <script src="js/formulas.js"></script>
+    <script src="js/selftest.js"></script>
+    <script src="js/sweep.js"></script>
+    <script src="js/expr.js"></script>
+    <script src="js/workbench.js"></script>
+    <script src="js/checkpoints.js"></script>
+
+    <!-- Отображение и интерфейс -->
+    <script src="js/globe.js"></script>
+    <script src="js/chart.js"></script>
+    <script src="js/session.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
