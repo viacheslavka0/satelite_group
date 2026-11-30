@@ -1,0 +1,30 @@
+name: Workshop checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  workshop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test-only DOM runtime
+        run: npm install --prefix "$RUNNER_TEMP/workshop-test-deps" --ignore-scripts --no-package-lock jsdom@26.1.0
+      - name: Interaction and CSV regression tests
+        env:
+          NODE_PATH: ${{ runner.temp }}/workshop-test-deps/node_modules
+        run: node --test verify/workshop.test.cjs
+      - name: Physics self-checks
+        run: node verify/run-app.js --selftest
+      - name: Independent terminal and orbit checks
+        run: |
+          python3 verify/terminal_check.py --root .
+          python3 verify/motion_check.py --root .

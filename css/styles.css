@@ -691,3 +691,31 @@ details.more-numbers { box-shadow: 0 -1px 0 var(--line); }
   .bench-row, .bench-toggle, .check-bar, .cp-form { display: none; }
   .panel { overflow: visible; background: #fff; }
 }
+
+/* Эксперименты, сравнение и скорость времени */
+fieldset.parameter-controls, fieldset.experiment-form { border:0; padding:0; margin:0; min-width:0; }
+.parameter-controls:disabled { opacity:.45; }
+.mode-notice { font-size:12px; color:var(--blue); margin:0 0 16px; }
+.time-speed { min-width:170px; }
+.time-speed label { display:flex; justify-content:space-between; gap:10px; color:var(--text-2); font-size:11px; }
+.time-speed output { color:var(--text); }
+.time-speed-inputs { display:flex; align-items:center; gap:8px; }
+.time-speed-inputs input[type="range"] { width:130px; margin:6px 0; }
+.time-speed-inputs input[type="number"] { width:58px; background:var(--surface-2); color:var(--text); border:1px solid var(--line-strong); border-radius:5px; padding:3px; }
+.time-speed small { color:var(--text-3); font-size:10px; }
+.experiment-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.experiment-form .full-width { grid-column:1 / -1; }
+.experiment-form input, .experiment-form select, .comparison-selects select { width:100%; min-width:0; }
+.field textarea { width:100%; resize:vertical; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:var(--surface-2); color:var(--text); padding:8px 10px; font:inherit; font-size:13px; }
+.study-status { color:var(--text-2); font-size:13px; white-space:pre-wrap; }
+.study-status:empty { display:none; }
+.study-actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+.changed-params { padding-left:20px; font-size:13px; color:var(--text-2); }
+.table-scroll { overflow-x:auto; }
+.comparison { min-width:370px; }
+.prediction-verdict { margin-top:4px; color:var(--blue); font-size:11px; }
+.saved-comparison { margin-top:28px; border-top:1px solid var(--line-strong); padding-top:20px; }
+.comparison-selects { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; margin:14px 0; }
+.study-status, #savedReflection, #savedHypothesis { overflow-wrap:anywhere; }
+.transport { flex-wrap:wrap; }
+@media(max-width:600px) { .experiment-form, .comparison-selects { grid-template-columns:1fr; } }

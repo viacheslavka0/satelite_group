@@ -103,7 +103,7 @@
     const apply = (raw, fromField) => {
       let v = parse(raw);
       if (!isFinite(v)) { syncOne(def.key); return; }
-      v = snapToControl(def, v);
+      v = snapToControl(Object.assign({}, def, { max: Number(range.max) }), v);
       App.state[def.key] = v;
       if (fromField) syncOne(def.key); else number.value = f.num(v, digitsFor(def));
       onChange(def.key);
@@ -714,7 +714,7 @@
                   `ε ${f.num(e.state.minElevationDeg, 0)}°`;
       html += `<tr>
         <td>${e.at.slice(11, 16)}</td>
-        <td>${cfg}${e.note ? `<div class="note">${esc(e.note)}</div>` : ""}</td>
+        <td>${cfg}${e.experiment ? '<div class="note">Эксперимент с прогнозом</div>' : ""}${e.note ? `<div class="note">${esc(e.note)}</div>` : ""}</td>
         <td class="n">${f.num(e.metrics.satCount, 0)}</td>
         <td class="n">${f.num(e.metrics.continuousShare, 1)} %</td>
         <td class="n">${f.num(e.metrics.gapP99Min, 1)} мин</td>

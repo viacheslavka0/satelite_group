@@ -184,7 +184,7 @@ App.CONTROLS_ORBIT = [
     help: "Плоскости разносят группировку по долготе." },
   { key: "satsPerPlane", label: "Спутников в плоскости, S", unit: "", min: 1, max: 60, step: 1,
     help: "Спутники внутри плоскости идут друг за другом по одной трассе." },
-  { key: "phasing", level: "more", label: "Фазовый сдвиг, F", unit: "", min: 0, max: 5, step: 1,
+  { key: "phasing", level: "more", label: "Фазовый сдвиг, F", unit: "", min: 0, max: 79, step: 1,
     help: "Смещение спутников соседних плоскостей. Влияет на равномерность покрытия при том же числе аппаратов." },
   { key: "pattern", level: "more", type: "segmented", label: "Расстановка плоскостей",
     options: [["delta", "Дельта · 360°"], ["star", "Звезда · 180°"]],

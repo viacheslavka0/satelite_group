@@ -104,7 +104,9 @@
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      journal = raw ? JSON.parse(raw) : [];
+      const saved = raw ? JSON.parse(raw) : [];
+      journal = Array.isArray(saved) ? saved.filter(e => e && e.state && e.metrics).slice(0, 100)
+        .map(e => Object.assign({}, e, { id: e.id || App.experiments.id() })) : [];
     } catch (e) { journal = []; }
     return journal;
   }
@@ -118,10 +120,12 @@
    * @param {object} result результат App.model.solve
    * @param {string} note   комментарий студента, может быть пустым
    */
-  function add(result, note) {
+  function add(result, note, experiment) {
     const entry = {
+      id: App.experiments.id(),
       at: new Date().toISOString(),
-      note: (note || "").slice(0, 200),
+      note: (note || "").slice(0, 1000),
+      experiment: experiment ? App.experiments.clone(experiment) : null,
       link: encode(result.state),
       state: Object.assign({}, result.state),
       metrics: Object.assign({}, result.metrics),
@@ -130,7 +134,7 @@
       failed: result.requirements.filter(r => !r.pass).map(r => r.label)
     };
     journal.unshift(entry);
-    if (journal.length > 50) journal.length = 50;
+    if (journal.length > 100) journal.length = 100;
     persist();
     return entry;
   }
@@ -171,33 +175,14 @@
     return value.toFixed(digits).replace(".", ",");
   }
 
-  function journalToCsv() {
-    const head = ["Время", "Высота, км", "Наклонение, °", "P", "S", "F", "Схема",
-                  "Угол места заявл., °", "Угол места рабочий, °", "Спутников",
-                  "Непрерывно, %", "Доступность, %", "Без связи, %",
-                  "Перерыв p99, мин", "Скорость на краю, Мбит/с", "ТЗ выполнено", "Комментарий"];
-    const lines = [head.join(CSV_SEP)];
-    for (const e of journal) {
-      lines.push([
-        e.at.replace("T", " ").slice(0, 19),
-        e.state.altitudeKm, e.state.inclinationDeg, e.state.planes, e.state.satsPerPlane,
-        e.state.phasing, e.state.pattern === "delta" ? "дельта" : "звезда",
-        e.state.minElevationDeg, csvNum(e.effectiveElevationDeg, 1), e.metrics.satCount,
-        csvNum(e.metrics.continuousShare, 1), csvNum(e.metrics.meanAvailability, 1),
-        csvNum(e.metrics.noCoverageShare, 3),
-        csvNum(e.metrics.gapP99Min, 1), csvNum(e.metrics.edgeRateMbps, 0),
-        e.passed ? "да" : "нет",
-        (e.note || "").replace(/[\r\n;]/g, " ")
-      ].join(CSV_SEP));
-    }
-    if (benchLines.length) {
-      lines.push("");
-      lines.push(["Строка вычислений", "Результат", "Совпало с"].join(CSV_SEP));
-      for (const b of benchLines) {
-        lines.push([b.source.replace(/[\r\n;]/g, " "), csvNum(b.value, 4), b.known || ""].join(CSV_SEP));
-      }
-    }
-    return lines.join("\n");
+  function journalToCsv() { return App.resultsCsv.stringify(journal); }
+
+  function merge(entries) {
+    const ids = new Set(journal.map(e => e.id));
+    const fresh = entries.filter(e => !ids.has(e.id));
+    if (journal.length + fresh.length > 100)
+      throw new Error("В журнале может быть до 100 решений. Скачайте текущий журнал и освободите место перед загрузкой.");
+    journal = fresh.concat(journal); persist(); return fresh.length;
   }
 
   /** Полный отчёт по текущему расчёту: параметры, результаты, лист формул. */
@@ -347,7 +332,7 @@
 
   App.session = {
     encode, decode, writeHash, currentLink,
-    load, add, remove, clear, all, best,
+    load, add, remove, clear, all, best, merge,
     journalToCsv, reportToCsv, download,
     loadAnswers, saveAnswer, allAnswers, clearAnswers, answersToCsv,
     loadBench, addBenchLine, allBenchLines, clearBench

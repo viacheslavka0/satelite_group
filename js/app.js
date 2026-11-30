@@ -21,11 +21,31 @@
   let convergenceRun = null;  // незавершённая проверка сходимости
   let recomputeTimer = null;
 
-  let simTime = 0, speed = 600, playing = true, lastFrame = null;
+  let simTime = 0, speed = 60, playing = true, lastFrame = null;
   let setPlaying = () => {};       // задаётся в setupGlobeBar
   let selectedCityName = null;     // город, по которому показан отчёт о перерывах
-  let currentView = "Task";
+  let currentView = "Summary";
   let lastSweep = null;
+  let study = null, importBusy = false;
+
+  const ready = () => !!result?.coverage && !coverageRun && !recomputeTimer && !importBusy;
+  function syncActions() {
+    const active = !!study?.active(), busy = !ready();
+    ["actExport", "logAdd", "logCsv", "experimentStart"].forEach(id => { $(id).disabled = busy || active; });
+    ["actImport", "actReset", "logClear", "modeToggle"].forEach(id => { $(id).disabled = importBusy || active; });
+    $("sweepRun").disabled = importBusy || active;
+    document.querySelectorAll(".restore").forEach(b => { b.disabled = importBusy || active; });
+    $("parameterControls").disabled = importBusy || active;
+    $("modeNotice").textContent = active ? "Эксперимент · параметры зафиксированы" : importBusy
+      ? "Загружаю решения…" : "Свободный режим · параметры меняются сразу";
+  }
+  function applyState(next) {
+    Object.assign(state, next);
+    App.ui.syncControls(); App.ui.updatePhasingLimit();
+    $("optJ2").checked = state.useJ2;
+    recompute(true);
+  }
+
 
   /* ================= Пересчёт ================= */
 
@@ -53,6 +73,9 @@
     geomState = App.model.coverageState(state);
     clearTimeout(recomputeTimer);
     recomputeTimer = null;
+    // Отменяем старый расчёт: его покрытие относится к прежним параметрам.
+    coverageRun = null;
+    result = null;
     const start = () => {
       recomputeTimer = null;
       // Геометрия считается по эффективному углу места: там, где линия не замыкается,
@@ -66,6 +89,8 @@
     if (immediate) start();
     else recomputeTimer = setTimeout(start, 130);   // не считать на каждый пиксель ползунка
     refreshFast();
+    App.ui.setCoverageBusy(true, 0);
+    syncActions();
   }
 
   /** Двигает расчёт покрытия на одну порцию. Вызывается из кадра анимации. */
@@ -97,6 +122,8 @@
       renderTimeline();
       if ($("detFormulas").open) App.ui.renderFormulas(result);
       if (!playing) drawGlobe();
+      study?.onCalculated(result);
+      syncActions();
     }
   }
 
@@ -105,7 +132,7 @@
     recompute(false);
   }
 
-  function onLinkChange() { refreshFast(); }
+  function onLinkChange() { recompute(false); }
 
   /* ================= Анимация ================= */
 
@@ -148,7 +175,7 @@
 
   /* ================= Вкладки ================= */
 
-  const VIEWS = ["Task", "Summary", "Link", "Sweep", "Check", "Log", "Help"];
+  const VIEWS = ["Experiment", "Summary", "Link", "Sweep", "Check", "Log", "Help"];
 
   function showView(name) {
     currentView = name;
@@ -224,9 +251,20 @@
     });
 
     // Подписи в физических единицах: «×300» ничего не говорит, «5 мин/с» говорит.
-    App.ui.buildSegmentedInto("speedSeg",
-      [[60, "1 мин/с"], [600, "10 мин/с"]],
-      () => speed, v => { speed = v; });
+    function setSpeed(raw) {
+      const value = Number(raw);
+      if (!Number.isFinite(value) || String(raw).trim() === "") return;
+      speed = Math.max(1, Math.min(600, Math.round(value)));
+      lastFrame = null;
+      $("timeSpeed").value = $("timeSpeedNumber").value = speed;
+      $("timeSpeedLabel").textContent = speed === 1 ? "Реальное время" : speed < 60
+        ? speed + " с/с" : App.fmt.num(speed / 60, speed % 60 ? 1 : 0) + " мин/с";
+      $("timeSpeed").style.setProperty("--p", ((speed - 1) / 599 * 100) + "%");
+    }
+    $("timeSpeed").addEventListener("input", () => setSpeed($("timeSpeed").value));
+    $("timeSpeedNumber").addEventListener("change", () => setSpeed($("timeSpeedNumber").value));
+    $("timeSpeedNumber").addEventListener("keydown", e => { if (e.key === "Enter") setSpeed(e.target.value); });
+    setSpeed(60);
 
     const layer = (id, key) => {
       const box = $(id);
@@ -299,11 +337,13 @@
       }
     });
 
-    $("actReport").addEventListener("click", () => {
-      if (!result) return;
-      App.session.download("расчёт-группировки-терминал.csv", App.session.reportToCsv(result));
-      App.ui.toast("Отчёт сохранён");
+    $("actExport").addEventListener("click", () => {
+      if (!ready() || study?.active()) return;
+      App.session.download("результаты-группировки.csv", App.resultsCsv.stringify(App.session.all(), result));
+      App.ui.toast("Сохранены текущее решение и журнал с экспериментами");
     });
+    $("actImport").addEventListener("click", () => { if (!study?.active() && !importBusy) $("resultsFile").click(); });
+    $("resultsFile").addEventListener("change", importResults);
 
     $("actReset").addEventListener("click", () => {
       Object.assign(state, App.DEFAULT_STATE);
@@ -335,6 +375,7 @@
     suggestRange();
 
     $("sweepRun").addEventListener("click", () => {
+      if (importBusy || study?.active()) return;
       const plan = { key: param.value, metric: metric.value,
                      from: Number(from.value), to: Number(to.value),
                      count: Math.max(3, Math.min(40, Number(count.value) || 15)) };
@@ -477,10 +518,13 @@
 
   function renderJournal() {
     App.ui.renderJournal(App.session.all(), { restore: restoreEntry });
+    study?.renderComparison();
+    syncActions();
     if (result) App.ui.renderBestNote(App.session.best(), result.metrics.satCount);
   }
 
   function restoreEntry(index) {
+    if (importBusy || study?.active()) return;
     const entry = App.session.all()[index];
     if (!entry) return;
     Object.assign(state, entry.state);
@@ -497,6 +541,7 @@
     renderJournal();
 
     $("logAdd").addEventListener("click", () => {
+      if (importBusy || study?.active()) return;
       // Пока идёт пересчёт, в result лежит покрытие прежней группировки:
       // такая запись ушла бы в журнал с чужими числами.
       if (coverageRun || recomputeTimer) { App.ui.toast("Идёт расчёт покрытия, подождите пару секунд"); return; }
@@ -508,18 +553,58 @@
     });
 
     $("logCsv").addEventListener("click", () => {
+      if (importBusy || study?.active()) return;
       if (!App.session.all().length) { App.ui.toast("Журнал пуст"); return; }
       App.session.download("журнал-группировки.csv", App.session.journalToCsv());
       App.ui.toast("Журнал сохранён");
     });
 
     $("logClear").addEventListener("click", () => {
+      if (importBusy || study?.active()) return;
       if (!App.session.all().length) return;
       if (!confirm("Удалить все записи журнала? Это нельзя отменить.")) return;
       App.session.clear();
       renderJournal();
     });
   }
+
+function setupStudy() {
+  study=App.studyUI.setup({ready,result:()=>result,entries:()=>App.session.all(),lock:()=>syncActions(),apply:applyState,
+    save:(calculated,reflection,experiment)=>{App.session.add(calculated,reflection,experiment);renderJournal();}});
+  study.renderComparison();
+}
+
+async function calculateImported(saved) {
+  const sats=App.orbit.buildWalker(saved.planes,saved.satsPerPlane,saved.phasing,saved.pattern);
+  const run=App.coverage.createRun(sats,App.model.coverageState(saved),{windowKey:saved.window});
+  const chunk=Math.max(8,Math.round(30000/Math.max(1,sats.length)));let done=false;
+  while(!done){await new Promise(resolve=>requestAnimationFrame(resolve));const start=performance.now();while(!done&&performance.now()-start<11)done=run.advance(chunk);}
+  return App.model.solve(saved,{coverage:run.result()});
+}
+
+async function importResults() {
+  const input=$("resultsFile"),file=input.files?.[0];if(!file||importBusy||study?.active())return;
+  importBusy=true;syncActions();showView("Log");const status=$("importStatus");let suspended=false,applied=false;
+  try{
+    if(file.size>2*1024*1024)throw new Error("Файл слишком большой: допустимо до 2 МБ.");
+    status.textContent="Проверяю файл…";const entries=App.resultsCsv.parse(await file.text());
+    const current=entries.find(e=>e.current),regular=entries.filter(e=>!e.current),selected=regular.length?regular:[current];
+    const existing=new Set(App.session.all().map(e=>e.id));
+    if(App.session.all().length+selected.filter(e=>!existing.has(e.id)).length>100)throw new Error("В журнале может быть до 100 решений. Сначала скачайте текущий журнал и освободите место.");
+    clearTimeout(recomputeTimer);recomputeTimer=null;coverageRun=null;suspended=true;
+    const computed=[];
+    for(let i=0;i<selected.length;i++){
+      const entry=selected[i];status.textContent=`Пересчитываю решение ${i+1} из ${selected.length}…`;
+      const calculated=await calculateImported(entry.state);let experiment=entry.experiment;
+      if(experiment)experiment={...experiment,before:App.experiments.snapshot(await calculateImported(experiment.before.state))};
+      computed.push({...App.experiments.snapshot(calculated),id:entry.id,at:entry.at,note:entry.note,experiment,link:App.session.encode(entry.state)});
+    }
+    const added=App.session.merge(computed);renderJournal();applyState(current?.state||selected[0].state);applied=true;
+    status.textContent=`Загрузка завершена. Добавлено решений: ${added}. Повторные записи пропущены. Результаты пересчитаны по параметрам из файла.`;
+    App.ui.toast("Результаты загружены");
+  }catch(error){status.textContent="Не удалось загрузить CSV. "+error.message;}
+  finally{importBusy=false;input.value="";if(suspended&&!applied)recompute(true);syncActions();}
+}
 
   /* ================= Проверка модели ================= */
 
@@ -589,6 +674,7 @@
     setupBench();
     setupCheckpoints();
     setupJournal();
+    setupStudy();
     setupSelftest();
     setupMode();
 

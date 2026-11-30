@@ -9,8 +9,8 @@
     -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <title>Собери группировку · v4 · терминалы</title>
-    <meta name="application-version" content="v4-2026-11-30" />
+    <title>Собери группировку · v5 · терминалы</title>
+    <meta name="application-version" content="v5-2026-11-30" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- Шрифты грузятся без блокировки показа: если Google недоступен или медленный,
@@ -31,13 +31,17 @@
         </div>
         <div class="topbar-actions">
           <button type="button" id="actLink" class="btn btn-ghost">Ссылка на расчёт</button>
-          <button type="button" id="actReport" class="btn btn-ghost expert-only">Отчёт в CSV</button>
+          <button type="button" id="actExport" class="btn btn-ghost">Скачать CSV</button>
+          <button type="button" id="actImport" class="btn btn-ghost">Загрузить CSV</button>
+          <input type="file" id="resultsFile" accept=".csv,text/csv" hidden />
           <button type="button" id="actReset" class="btn btn-ghost">Сбросить</button>
         </div>
       </header>
 
       <!-- ================= Параметры: прокручиваются сами по себе ================= -->
       <aside class="controls" aria-label="Параметры расчёта">
+        <p class="mode-notice" id="modeNotice">Свободный режим · параметры меняются сразу</p>
+        <fieldset id="parameterControls" class="parameter-controls">
         <section class="group-box">
           <h2>Сценарий</h2>
           <div class="presets" id="presets"></div>
@@ -65,6 +69,7 @@
           </div>
         </section>
 
+        </fieldset>
         <button type="button" class="mode-toggle" id="modeToggle" aria-pressed="false">Режим эксперта</button>
       </aside>
 
@@ -79,7 +84,12 @@
           <div class="globe-bar">
             <div class="transport">
               <button type="button" class="btn btn-ghost btn-play" id="play" aria-pressed="true">Пауза</button>
-              <div class="seg seg-sm" id="speedSeg" role="group" aria-label="Скорость времени"></div>
+              <div class="time-speed">
+                <label for="timeSpeed">Скорость времени <output id="timeSpeedLabel">1 мин/с</output></label>
+                <div class="time-speed-inputs"><input type="range" id="timeSpeed" min="1" max="600" step="1" value="60" />
+                <input type="number" id="timeSpeedNumber" min="1" max="600" step="1" value="60" aria-label="Модельных секунд за реальную секунду" /></div>
+                <small>1 — реальное время · 600 — 10 мин/с</small>
+              </div>
               <span class="clock" id="clock">T+00:00</span>
             </div>
             <div class="layers">
@@ -108,8 +118,8 @@
           </section>
 
           <div class="viewtabs" role="tablist" aria-label="Разделы">
-            <button role="tab" id="tabTask" aria-controls="viewTask" aria-selected="true">Задание</button>
-            <button role="tab" id="tabSummary" aria-controls="viewSummary" aria-selected="false" tabindex="-1">Итоги</button>
+            <button role="tab" id="tabExperiment" aria-controls="viewExperiment" aria-selected="false" tabindex="-1">Эксперимент</button>
+            <button role="tab" id="tabSummary" aria-controls="viewSummary" aria-selected="true">Итоги</button>
             <button role="tab" id="tabLink" aria-controls="viewLink" aria-selected="false" tabindex="-1">Линия</button>
             <button role="tab" id="tabSweep" aria-controls="viewSweep" aria-selected="false" tabindex="-1">Зависимость</button>
             <button role="tab" id="tabCheck" class="expert-only" aria-controls="viewCheck" aria-selected="false" tabindex="-1">Прогнозы</button>
@@ -117,53 +127,35 @@
             <button role="tab" id="tabHelp" aria-controls="viewHelp" aria-selected="false" tabindex="-1">Формулы</button>
           </div>
 
-          <!-- ---- Задание ---- -->
-          <section class="view" id="viewTask" role="tabpanel" aria-labelledby="tabTask">
-            <div class="prose">
-              <p>Задача такая же, как у инженера, который проектирует систему спутниковой связи.
-                 Заказчик задаёт зону обслуживания, непрерывность связи и скорость, которую должен
-                 получать абонентский терминал. Цена решения — число аппаратов: каждый нужно
-                 построить, запустить и поддерживать.</p>
-              <h3>Порядок работы</h3>
-              <p>Правило одно: меняйте один параметр за раз и сначала скажите вслух, что ожидаете.
-                 После каждого шага — строка в журнал: что сделали и что узнали.</p>
-              <ol>
-                <li><b>Достаньте до Арктики.</b> На «Стартовой» почти половина страны не видит ни одного
-                    спутника. Меняйте только наклонение, пока связь не появится у всех терминалов
-                    в городах, от Калининграда до Анадыря.
-                    <span class="ask">Предскажите: какое наклонение нужно, чтобы связь была в Диксоне на 73,5° с. ш.?</span></li>
-                <li><b>Больше спутников.</b> Связь есть везде, но с перерывами. Сравните два способа:
-                    удвоить спутники в плоскости или удвоить число плоскостей. На вкладке «Итоги» видно,
-                    когда именно у каждого города перерывы, а кнопка «Показать» ставит глобус на этот момент.
-                    <span class="ask">Предскажите: что поможет сильнее?</span></li>
-                <li><b>Увеличьте зону.</b> Даже 144 спутников мало для непрерывной связи. Опустите
-                    минимальный угол места, найдите, где задание выполняется, и уменьшайте число спутников.
-                    <span class="ask">Предскажите: во сколько раз вырастет площадь зоны, если опустить угол с 25° до 15°?</span></li>
-                <li><b>Поднимите орбиту.</b> Выше орбита — шире зона. Найдите высоту, на которой скорость
-                    у края зоны перестаёт дотягивать до требуемой; смотрите вкладку «Линия».
-                    <span class="ask">Предскажите: что ограничит высоту?</span></li>
-                <li><b>Пошёл дождь.</b> Поставьте ослабление в дожде 3 дБ. Что стало со скоростью
-                    и покрытием? Попробуйте следящую антенну.
-                    <span class="ask">Предскажите: сколько отнимут 3 дБ «в зените» у спутника на 15° над горизонтом?</span></li>
-                <li><b>Соревнование.</b> Выполните ТЗ в дождь 3 дБ наименьшим числом спутников. Удачные
-                    попытки записывайте в журнал, лучшую отправьте кнопкой «Ссылка на расчёт». На вкладке
-                    «Зависимость» можно построить график по решающему параметру.</li>
-              </ol>
-              <h3>Главное противоречие</h3>
-              <p>Чем ниже над горизонтом разрешено работать, тем шире зона одного спутника и тем
-                 меньше их нужно. Но у края зоны трасса длиннее, путь сквозь атмосферу и дождь
-                 толще, а плоская антенна на крыше смотрит вбок и теряет усиление — скорость
-                 падает. Между этими краями и лежит ответ; где именно, зависит от антенны
-                 терминала и от погоды, на которую рассчитана система.</p>
-              <h3>Что записать в журнал</h3>
-              <p>Каждую попытку, которая чему-то научила: не только удачную. В конце занятия
-                 выгрузите журнал в CSV — это и есть результат вашей работы. Ссылку на лучшее
-                 решение можно скопировать кнопкой «Ссылка на расчёт».</p>
+          <section class="view" id="viewExperiment" role="tabpanel" aria-labelledby="tabExperiment" hidden>
+            <p class="view-intro">В свободном режиме можно исследовать параметры. Для отдельного опыта зафиксируйте исходное решение, измените один параметр и сравните результат с прогнозом.</p>
+            <button type="button" class="btn btn-primary" id="experimentStart">Начать эксперимент с текущего решения</button>
+            <p id="experimentStatus" class="study-status" role="status" aria-live="polite"></p>
+            <div id="experimentActive" hidden>
+              <fieldset id="experimentForm" class="experiment-form">
+                <label class="field"><span>Что меняем</span><select id="experimentParam"></select></label>
+                <label class="field"><span>Новое значение</span><input type="number" id="experimentValue" /><select id="experimentChoice" hidden></select><small id="experimentOriginal"></small></label>
+                <label class="field"><span>Как изменится непрерывное покрытие?</span><select id="predictCoverage">
+                  <option value="">Выберите прогноз</option><option value="up">Увеличится</option><option value="down">Уменьшится</option><option value="same">Не изменится</option><option value="unknown">Пока не знаю</option>
+                </select></label>
+                <label class="field"><span>Как изменится скорость на краю зоны?</span><select id="predictRate">
+                  <option value="">Выберите прогноз</option><option value="up">Увеличится</option><option value="down">Уменьшится</option><option value="same">Не изменится</option><option value="unknown">Пока не знаю</option>
+                </select></label>
+                <label class="field full-width"><span>Почему так думаете? Можно пропустить</span><textarea id="experimentHypothesis" rows="2" maxlength="500"></textarea></label>
+                <button type="button" class="btn btn-primary" id="experimentRun" disabled>Проверить прогноз</button>
+              </fieldset>
+              <div id="experimentOutcome" hidden>
+                <div id="experimentComparison"></div>
+                <label class="field"><span>Что показал эксперимент? Почему получился такой результат?</span><textarea id="experimentReflection" rows="3" maxlength="1000"></textarea></label>
+                <div class="study-actions"><button type="button" class="btn btn-primary" id="experimentKeep">Сохранить и оставить новый вариант</button>
+                  <button type="button" class="btn" id="experimentRevert">Сохранить и вернуть исходный</button></div>
+              </div>
+              <button type="button" class="btn btn-ghost" id="experimentCancel">Отменить эксперимент</button>
             </div>
           </section>
 
           <!-- ---- Итоги ---- -->
-          <section class="view" id="viewSummary" role="tabpanel" aria-labelledby="tabSummary" hidden>
+          <section class="view" id="viewSummary" role="tabpanel" aria-labelledby="tabSummary">
             <div class="cities-head">
               <h3>Терминалы в городах</h3>
               <span id="citySummary" aria-live="polite"></span>
@@ -244,19 +236,35 @@
           <section class="view" id="viewLog" role="tabpanel" aria-labelledby="tabLog" hidden>
             <p class="view-intro">
               Журнал хранит попытки вместе с параметрами и результатом. В конце занятия
-              его можно выгрузить таблицей и сдать вместе с выводами.
+              его можно скачать в CSV и загрузить обратно, чтобы продолжить работу.
             </p>
             <div class="log-form">
               <label class="field field-grow">
                 <span>Что проверяли этой попыткой</span>
-                <input type="text" id="logNote" maxlength="200"
+                <input type="text" id="logNote" maxlength="1000"
                        placeholder="Например: подняли наклонение до 75°, чтобы закрыть Диксон" />
               </label>
               <button type="button" class="btn btn-primary" id="logAdd">Записать попытку</button>
-              <button type="button" class="btn" id="logCsv">Журнал · CSV</button>
+              <button type="button" class="btn" id="logCsv">Скачать журнал CSV</button>
               <button type="button" class="btn" id="logClear">Очистить</button>
             </div>
-            <table class="log" id="logTable"></table>
+            <p id="importStatus" class="study-status" role="status" aria-live="polite"></p>
+            <div class="table-scroll"><table class="log" id="logTable"></table></div>
+            <section class="saved-comparison">
+              <h3>Сравнение решений</h3>
+              <p id="compareEmpty">Сохраните два решения, чтобы сравнить параметры и результаты.</p>
+              <div id="compareControls" class="comparison-selects" hidden>
+                <label class="field"><span>Решение A</span><select id="compareA"></select></label>
+                <label class="field"><span>Решение Б</span><select id="compareB"></select></label>
+              </div>
+              <p id="compareSame" hidden>Выберите два разных решения.</p>
+              <div id="savedComparison"></div>
+              <details id="savedExperiment" hidden><summary>Прогноз и вывод выбранного эксперимента Б</summary>
+                <p><b>Предположение:</b> <span id="savedHypothesis"></span></p>
+                <div id="savedExperimentComparison"></div>
+                <p><b>Вывод:</b> <span id="savedReflection"></span></p>
+              </details>
+            </section>
           </section>
 
           <!-- ---- Справка ---- -->
@@ -406,8 +414,11 @@
     <!-- Отображение и интерфейс -->
     <script src="js/globe.js"></script>
     <script src="js/chart.js"></script>
+    <script src="js/experiments.js"></script>
+    <script src="js/results-csv.js"></script>
     <script src="js/session.js"></script>
     <script src="js/ui.js"></script>
+    <script src="js/study-ui.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>
