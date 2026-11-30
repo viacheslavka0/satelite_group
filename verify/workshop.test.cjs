@@ -47,6 +47,8 @@
       app.value("timeSpeedNumber",600);assert.equal(app.$("timeSpeed").value,"600");assert.equal(app.$("timeSpeedLabel").textContent,"10 мин/с");
       app.value("timeSpeedNumber",-10);assert.equal(app.$("timeSpeed").value,"1");
       app.value("timeSpeedNumber",900);assert.equal(app.$("timeSpeed").value,"600");
+      app.$("modeToggle").click();app.$("tabCheck").click();app.$("modeToggle").click();
+      assert.equal(app.$("tabSummary").getAttribute("aria-selected"),"true");
       assert.equal(app.A.selftest.run().every(t=>t.pass),true);
     }finally{app.close();}
   });

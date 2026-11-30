@@ -312,7 +312,7 @@
       if (on) url.searchParams.set("expert", "1"); else url.searchParams.delete("expert");
       history.replaceState(null, "", url.toString());
     } catch (e) { /* на file:// браузер может запретить replaceState — не беда */ }
-    if ($("tab" + currentView).offsetParent === null) showView("Task");
+    if (!on && currentView === "Check") showView("Summary");
     App.chart.drawMargin("#chart", state);
   }
 
