@@ -2,4 +2,7 @@
 .claude/settings.local.json
 __pycache__/
 *.zip
-publish/
+publish/*
+!publish/README.md
+!publish/sobery-gruppirovku-v3/
+!publish/sobery-gruppirovku-v4/
