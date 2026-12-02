@@ -65,6 +65,13 @@ App.COVERAGE = {
  */
 App.SERVICE = { edgeRateMbps: 100 };
 
+/* TR 38.821 V16.1.0, табл. 6.1.1.1-3. Площадь — обратный расчёт из G,
+ * а не πD²/4: геометрический диаметр и эффективная апертура не тождественны.
+ * ITU HSC, §2.1.2.2, (4): Aэ = Gлинейное · λ²/(4π). */
+App.ANTENNA_REFERENCE = { frequencyGHz: 30, gainDbi: 43.2, equivalentDiameterM: 0.6 };
+App.ANTENNA_REFERENCE.effectiveAreaM2 = Math.pow(10, App.ANTENNA_REFERENCE.gainDbi / 10)
+  * Math.pow(App.CONST.LIGHT_SPEED_KM_S / (App.ANTENNA_REFERENCE.frequencyGHz * 1e6), 2) / (4 * Math.PI);
+
 /* ---------- Техническое задание ----------
  * То, что студент должен выполнить. Пороги условные, но названы явно,
  * чтобы занятие было задачей с критерием, а не «покрутить ползунки».
@@ -105,7 +112,7 @@ App.state = {
   // табл. 6.1.1.1-1 (Set-1, спутник LEO, Ka-диапазон), табл. 6.1.3.2-1 (полоса).
   freqGHz: 30,            // частота передачи терминала: «30 GHz for UL», табл. 6.1.3.2-1
   termTxDbm: 33,          // 2 Вт, табл. 6.1.1.1-3
-  termGainDbi: 43.2,      // антенна с эквивалентной апертурой 60 см, табл. 6.1.1.1-3
+  termEffectiveAreaM2: App.ANTENNA_REFERENCE.effectiveAreaM2,
   termAntenna: "flat",    // "flat": плоская ФАР, смотрит в зенит; "dish": следящее зеркало
   satGOverTDbK: 13,       // G/T приёмного тракта спутника, Set-1 LEO Ka, табл. 6.1.1.1-1
   bandwidthMHz: 40,       // полоса луча 400 МГц / 10 терминалов, табл. 6.1.3.2-1
@@ -209,11 +216,11 @@ App.constrainOrbitState = function (state) {
 
 App.CONTROLS_LINK = [
   { key: "freqGHz", level: "expert", label: "Частота", unit: "ГГц", min: 10, max: 31, step: 0.5,
-    help: "Ku-диапазон — около 14 ГГц, Ka — около 30 ГГц. Вдвое выше частота — потери на трассе больше на 6 дБ." },
-  { key: "termTxDbm", level: "expert", label: "Мощность передатчика терминала", unit: "дБм", min: 20, max: 40, step: 1,
-    help: "33 дБм — это 2 Вт. Каждые 3 дБ — вдвое больше мощности." },
-  { key: "termGainDbi", level: "expert", label: "Усиление антенны терминала", unit: "дБи", min: 25, max: 50, step: 0.5,
-    help: "Растёт с размером антенны: апертура 60 см на 30 ГГц даёт около 43 дБи." },
+    help: "При фиксированной Aэ усиление терминала и потери в свободном пространстве растут как f² и в этой модели компенсируются. Частотная зависимость атмосферы и G/T здесь не задана." },
+  { key: "termTxDbm", label: "Мощность передатчика терминала", unit: "дБм", min: 20, max: 40, step: 1,
+    help: "P[Вт] = 10^((P[дБм] − 30)/10). 33 дБм — 1,995 Вт, округлённо 2 Вт. Диапазон — учебный, не предел стандарта." },
+  { key: "termEffectiveAreaM2", label: "Эффективная площадь апертуры", unit: "м²", min: 0.001, max: 8, step: 0.001, displayDigits: 6,
+    help: "Aэ — эффективная площадь в направлении максимального усиления. G = 4πAэ/λ². Это не геометрическая площадь и не диаметр антенны." },
   { key: "termAntenna", type: "segmented", label: "Антенна терминала",
     options: [["flat", "Плоская"], ["dish", "Следящая зеркальная"]],
     help: "Плоская лежит на крыше и отклоняет луч электронно: чем ниже спутник, тем меньше её " +
@@ -229,7 +236,7 @@ App.CONTROLS_LINK = [
 
 /* Параметры, доступные для развёртки (параметрического исследования). */
 App.SWEEPABLE = ["altitudeKm", "inclinationDeg", "planes", "satsPerPlane",
-                 "minElevationDeg", "freqGHz", "termGainDbi", "satGOverTDbK", "bandwidthMHz",
+                 "minElevationDeg", "freqGHz", "termTxDbm", "termEffectiveAreaM2", "satGOverTDbK", "bandwidthMHz",
                  "rainZenithDb"];
 
 /* Метрики, которые можно построить по развёртке. */

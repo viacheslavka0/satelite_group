@@ -11,6 +11,19 @@
 
   let canvas, ctx, path, size = 660, dpr = 1;
   const projection = d3.geoOrthographic().rotate([-95, -60]).clipAngle(90).precision(0.6);
+  let camera = [-95, -60], frame = "eci", displayTime = 0;
+  // Все геоданные и расчётные векторы остаются земными. Поворот проекции на +θ
+  // эквивалентен общему Rz(+θ) для Земли, спутников, нормалей и зон видимости.
+  function viewRotation(t) {
+    return [camera[0] + (frame === "eci" ? App.CONST.EARTH_ROTATION_RAD_S * t / DEG : 0), camera[1]];
+  }
+  function setFrame(next) {
+    if (!["eci", "ecef"].includes(next)) throw new Error("Неизвестная система отображения");
+    const current = viewRotation(displayTime);
+    frame = next;
+    camera = [current[0] - (frame === "eci" ? App.CONST.EARTH_ROTATION_RAD_S * displayTime / DEG : 0), current[1]];
+    projection.rotate(viewRotation(displayTime));
+  }
   const graticule = d3.geoGraticule10();
   const circle = d3.geoCircle();
   const colors = {};
@@ -84,6 +97,8 @@
    */
   function draw(sats, state, t, declaredDeg) {
     if (!ctx) return;
+    displayTime = t;
+    projection.rotate(viewRotation(t));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
 
@@ -272,16 +287,17 @@
   function enableDrag(onRotate) {
     let start = null;
     canvas.addEventListener("pointerdown", e => {
-      start = { x: e.clientX, y: e.clientY, rotate: projection.rotate() };
+      start = { x: e.clientX, y: e.clientY, rotate: camera.slice() };
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener("pointermove", e => {
       if (!start) return;
       const k = 160 / size;
-      projection.rotate([
+      camera = [
         start.rotate[0] + (e.clientX - start.x) * k,
         Math.max(-89, Math.min(89, start.rotate[1] - (e.clientY - start.y) * k))
-      ]);
+      ];
+      projection.rotate(viewRotation(displayTime));
       onRotate();
     });
     const stop = () => { start = null; };
@@ -304,5 +320,6 @@
     cityStats = coverage && coverage.cities ? coverage.cities : null;
   }
 
-  App.globe = { init, resize, draw, readColors, layers, setCoverage, AVAILABILITY_STEPS };
+  App.globe = { init, resize, draw, readColors, layers, setCoverage, AVAILABILITY_STEPS,
+    setFrame, getFrame: () => frame, viewRotation };
 })();

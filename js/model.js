@@ -19,7 +19,7 @@
 
   /** Копия состояния: расчёт не должен менять то, что ему передали. */
   function snapshot(state) {
-    return Object.assign({}, state);
+    return App.link.normalizeState(state);
   }
 
   /**

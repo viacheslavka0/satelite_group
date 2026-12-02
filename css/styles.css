@@ -719,3 +719,7 @@ fieldset.parameter-controls, fieldset.experiment-form { border:0; padding:0; mar
 .study-status, #savedReflection, #savedHypothesis { overflow-wrap:anywhere; }
 .transport { flex-wrap:wrap; }
 @media(max-width:600px) { .experiment-form, .comparison-selects { grid-template-columns:1fr; } }
+
+.frame-choice { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; font-size:12px; color:var(--text-2); }
+.frame-choice select { max-width:100%; min-width:0; background:var(--surface-2); color:var(--text); border:1px solid var(--line-strong); border-radius:6px; padding:5px 8px; font:inherit; }
+.frame-note { font-size:11px; color:var(--text-3); margin:0; }

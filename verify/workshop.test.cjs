@@ -122,7 +122,7 @@
       const A=app.A,s={...A.DEFAULT_STATE,planes:12,phasing:8};const r=A.model.solve(s);
       const entry={...A.experiments.snapshot(r),id:"one",at:"2026-11-30T00:00:00Z",note:"'Примечание"};
       const csv=A.resultsCsv.stringify([entry]);const rows=A.resultsCsv.parse(csv);
-      assert.equal(rows[0].state.termGainDbi,43.2);assert.equal(rows[0].state.phasing,8);assert.equal(rows[0].note,entry.note);
+      assert.equal(A.link.antennaGainDbi(rows[0].state),43.2);assert.equal(rows[0].state.phasing,8);assert.equal(rows[0].note,entry.note);
       assert.throws(()=>A.resultsCsv.parse(csv.replace('"550"','"1200"')));
       assert.throws(()=>A.resultsCsv.validateState({...s,planes:3.5}));
       assert.throws(()=>A.resultsCsv.validateState({...s,inclinationDeg:20}));
@@ -131,6 +131,27 @@
       assert.equal(A.experiments.direction(20.01,20.02,"continuousShare"),"same");
       assert.equal(A.experiments.assess(entry,entry,{continuousShare:"unknown",edgeRateMbps:"same"})[0].match,null);
       assert.throws(()=>A.experiments.candidate(s,"planes",8));
+    }finally{app.close();}
+  });
+  test("ECI/ECEF toggle leaves the model unchanged; power and effective aperture are student controls",async()=>{
+    const app=await createApp();try{
+      const original=JSON.stringify(app.A.state), rate=app.A.model.solve({...app.A.state}).metrics.edgeRateMbps;
+      assert.equal(app.A.globe.getFrame(),"eci");
+      app.value("coordinateFrame","ecef");assert.equal(app.A.globe.getFrame(),"ecef");
+      app.value("coordinateFrame","eci");assert.equal(JSON.stringify(app.A.state),original);
+      assert.equal(app.A.CONTROLS_LINK.find(c=>c.key==="termTxDbm").level,undefined);
+      assert.equal(app.A.CONTROLS_LINK.find(c=>c.key==="termEffectiveAreaM2").level,undefined);
+      app.value("num_termTxDbm",36);await app.ready();
+      assert.equal(app.A.state.termTxDbm,36);assert.ok(app.A.model.solve({...app.A.state}).metrics.edgeRateMbps>rate);
+      app.value("num_termEffectiveAreaM2","0,3");await app.ready();
+      assert.equal(app.A.state.termEffectiveAreaM2,0.3);
+      assert.doesNotMatch(app.$("linkFacts").textContent,/NaN/);
+      app.$("experimentStart").click();app.value("experimentParam","termEffectiveAreaM2");
+      app.value("experimentValue",0.4,"input");app.value("predictCoverage","unknown");app.value("predictRate","up");app.$("experimentRun").click();
+      await app.until(()=>!app.$("experimentOutcome").hidden);app.value("experimentReflection","Увеличили эффективную апертуру","input");app.$("experimentKeep").click();await app.ready();
+      const e=app.A.session.all()[0];assert.equal(e.experiment.changedKey,"termEffectiveAreaM2");
+      assert.deepEqual(plain(app.A.experiments.changedKeys(e.experiment.before.state,e.state)),["termEffectiveAreaM2"]);
+      const file=app.A.resultsCsv.stringify(app.A.session.all());assert.equal(app.A.resultsCsv.parse(file)[0].state.termEffectiveAreaM2,0.4);
     }finally{app.close();}
   });
 })();

@@ -106,7 +106,7 @@
     },
     {
       id: "rate",
-      question: `Терминал передаёт ${f.num(tx0W, 0)} Вт через антенну ${f.num(R0.termGainDbi, 1)} дБи в полосе ` +
+      question: `Терминал передаёт ${f.num(tx0W, 0)} Вт через антенну ${f.num(App.link.antennaGainDbi(R0), 1)} дБи в полосе ` +
                 `${f.num(R0.bandwidthMHz, 0)} МГц. Какую скорость он получит на краю зоны (угол места ${el0}°)? Ответ в Мбит/с.`,
       hint: `Потери на трассе около ${f.num(edge0.pathLossDb, 0)} дБ. ` +
             (R0.termAntenna === "flat"

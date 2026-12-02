@@ -48,7 +48,12 @@ def link(p, h, el, fixed):
     fspl = 20 * math.log10(4 * math.pi * d * p["freqGHz"] * 1e9 / I.C_KM_S)   # d в км, c в км/с
     scan = -10 * fixed["n"] * math.log10(s) if p["termAntenna"] == "flat" else 0.0
     atm = (fixed["atm"] + p["rainZenithDb"]) / s
-    eirp = p["termTxDbm"] + p["termGainDbi"] - scan
+    if "termEffectiveAreaM2" in p:
+        wavelength_m = I.C_KM_S * 1000 / (p["freqGHz"] * 1e9)
+        gain_dbi = 10 * math.log10(4 * math.pi * p["termEffectiveAreaM2"] / wavelength_m ** 2)
+    else:
+        gain_dbi = p["termGainDbi"]  # исходный контрольный сценарий SC6 и прежние версии
+    eirp = p["termTxDbm"] + gain_dbi - scan
     cn0 = eirp - 30 - fspl - atm + p["satGOverTDbK"] - K_DB
     snr = cn0 - 10 * math.log10(p["bandwidthMHz"] * 1e6)
     req = 10 * math.log10(2 ** (fixed["rate"] / p["bandwidthMHz"]) - 1)

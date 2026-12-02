@@ -9,8 +9,8 @@
     -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <title>Собери группировку · v5 · терминалы</title>
-    <meta name="application-version" content="v5-2026-11-30" />
+    <title>Собери группировку · v6 · терминалы</title>
+    <meta name="application-version" content="v6-2026-12-02" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- Шрифты грузятся без блокировки показа: если Google недоступен или медленный,
@@ -98,6 +98,9 @@
               <label class="opt opt-sm"><input type="checkbox" id="layTrack" checked /><span>Орбиты</span></label>
             </div>
           </div>
+          <div class="frame-choice"><label for="coordinateFrame">Система отображения</label>
+            <select id="coordinateFrame"><option value="eci">Неподвижная · Земля вращается</option><option value="ecef">Связанная с Землёй</option></select></div>
+          <p class="frame-note" id="frameNote">Вид из неподвижной системы модели: Земля вращается под орбитами. Линии — проекции плоскостей на сферу.</p>
           <div class="scale" id="scale" aria-hidden="true"></div>
         </section>
 
@@ -160,6 +163,7 @@
               <h3>Терминалы в городах</h3>
               <span id="citySummary" aria-live="polite"></span>
             </div>
+            <p class="view-intro">Результаты и шкала времени — за первые 24 часа модели. Анимация может продолжаться дальше.</p>
             <div class="timeline" id="timeline" aria-label="Связь в городах по времени за сутки"></div>
             <div class="access" id="accessDetail" aria-live="polite"></div>
             <table class="readout conv cities" id="cityTable"></table>

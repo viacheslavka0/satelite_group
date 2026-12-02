@@ -9,7 +9,7 @@
     const c=controls().find(c=>c.key===key);
     if(c?.options)return c.options.find(o=>o[0]===value)?.[1]||value;
     if(typeof value==="boolean")return value?"да":"нет";
-    return typeof value==="number"?f.num(value,c?.step<1?1:0)+(c?.unit?" "+c.unit:""):value;
+    return typeof value==="number"?f.num(value,c?.displayDigits??(c?.step<1?1:0))+(c?.unit?" "+c.unit:""):value;
   }
   function comparison(before,after,predictions){
     const changes=App.experiments.changedKeys(before.state,after.state).map(key=>{
@@ -76,7 +76,7 @@
       $("savedComparison").innerHTML=a&&b&&a.id!==b.id?comparison(a,b):"";
       $("compareSame").hidden=!a||!b||a.id!==b.id||entries.length<2;
       const selected=b?.experiment;$("savedExperiment").hidden=!selected;
-      if(selected){$("savedExperimentComparison").innerHTML=comparison(selected.before,b,selected.predictions);$("savedHypothesis").textContent=selected.hypothesis||"Предположение не записано.";$("savedReflection").textContent=selected.reflection;}
+      if(selected){$("savedExperimentComparison").innerHTML=comparison(selected.before,b,selected.predictions);$("savedHypothesis").textContent=(selected.legacy?"Опыт импортирован из v5: при пересчёте усиления в площадь изменяются несколько полей. ":"")+(selected.hypothesis||"Предположение не записано.");$("savedReflection").textContent=selected.reflection;}
     }
     function renderComparison(){
       const entries=handlers.entries();

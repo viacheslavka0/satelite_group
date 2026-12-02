@@ -28,6 +28,32 @@
   const { EARTH_RADIUS_KM: RE, LIGHT_SPEED_KM_S: LIGHT, DEG } = C;
   const FIXED = App.LINK_FIXED;
 
+  /** ITU Handbook on Satellite Communications, §2.1.2.2, (4); λ в метрах. */
+  function gainFromEffectiveAreaDb(areaM2, frequencyGHz) {
+    if (!(Number.isFinite(areaM2) && areaM2 > 0 && Number.isFinite(frequencyGHz) && frequencyGHz > 0))
+      throw new Error("Площадь апертуры и частота должны быть положительными конечными числами");
+    const wavelengthM = LIGHT / (frequencyGHz * 1e6);
+    return 10 * Math.log10(4 * Math.PI * areaM2 / (wavelengthM * wavelengthM));
+  }
+  function effectiveAreaFromGain(gainDbi, frequencyGHz) {
+    if (!(Number.isFinite(gainDbi) && Number.isFinite(frequencyGHz) && frequencyGHz > 0))
+      throw new Error("Некорректное усиление или частота");
+    return Math.pow(10, gainDbi / 10) * Math.pow(LIGHT / (frequencyGHz * 1e6), 2) / (4 * Math.PI);
+  }
+  function antennaGainDbi(state) {
+    if (state.termEffectiveAreaM2 !== undefined) return gainFromEffectiveAreaDb(state.termEffectiveAreaM2, state.freqGHz);
+    if (Number.isFinite(state.termGainDbi)) return state.termGainDbi; // исходные контрольные сценарии v5
+    throw new Error("Не задана эффективная площадь апертуры");
+  }
+  function normalizeState(state) {
+    const out = Object.assign({}, state);
+    if (out.termEffectiveAreaM2 === undefined && Number.isFinite(out.termGainDbi))
+      out.termEffectiveAreaM2 = effectiveAreaFromGain(out.termGainDbi, Number(out.freqGHz));
+    delete out.termGainDbi;
+    return out;
+  }
+  function wattsFromDbm(powerDbm) { return Math.pow(10, (powerDbm - 30) / 10); }
+
   /**
    * Наклонная дальность от абонента до спутника на высоте h при угле места ε, км:
    *   d = √((R+h)² − (R·cos ε)²) − R·sin ε
@@ -68,7 +94,8 @@
   function uplink(state, altitudeKm, elevationDeg) {
     const distanceKm = slantRangeKm(altitudeKm, elevationDeg);
     const scanDb = scanLossDb(state, elevationDeg);
-    const eirpDbm = state.termTxDbm + state.termGainDbi - scanDb;
+    const gainDbi = antennaGainDbi(state);
+    const eirpDbm = state.termTxDbm + gainDbi - scanDb;
     const pathLossDb = freeSpaceLossDb(distanceKm, state.freqGHz);
     const atmDb = atmosphereLossDb(state, elevationDeg);
     const cn0DbHz = eirpDbm - 30 - pathLossDb - atmDb + state.satGOverTDbK - C.BOLTZMANN_DBW_K_HZ;
@@ -76,7 +103,7 @@
     const snrDb = cn0DbHz - 10 * Math.log10(bandwidthHz);
     const reqDb = requiredSnrDb(state);
     return {
-      distanceKm, scanLossDb: scanDb, eirpDbm, pathLossDb, atmLossDb: atmDb,
+      distanceKm, antennaGainDbi: gainDbi, powerW: wattsFromDbm(state.termTxDbm), scanLossDb: scanDb, eirpDbm, pathLossDb, atmLossDb: atmDb,
       cn0DbHz, snrDb, requiredSnrDb: reqDb, marginDb: snrDb - reqDb,
       rateMbps: state.bandwidthMHz * Math.log2(1 + Math.pow(10, snrDb / 10))
     };
@@ -118,6 +145,7 @@
 
   App.link = {
     slantRangeKm, freeSpaceLossDb, scanLossDb, atmosphereLossDb, requiredSnrDb,
-    uplink, minWorkingElevation, oneWayDelayMs, dopplerKHz
+    uplink, minWorkingElevation, oneWayDelayMs, dopplerKHz,
+    gainFromEffectiveAreaDb, effectiveAreaFromGain, antennaGainDbi, normalizeState, wattsFromDbm
   };
 })();

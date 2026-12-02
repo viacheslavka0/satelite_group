@@ -163,10 +163,8 @@
 
   function frame(ts) {
     if (lastFrame !== null && playing) simTime += ((ts - lastFrame) / 1000) * speed;
-    // Глобус крутит те же сутки, по которым посчитано покрытие: так отметка
-    // на линейке времени всегда совпадает с картинкой.
-    const day = App.coverage.windowByKey(state.window).durationS;
-    if (simTime >= day) simTime %= day;
+    // Время анимации непрерывно: сутки не возвращают Землю и спутники в t=0.
+    // Таблица покрытия при этом относится к фиксированному окну первых 24 часов.
     lastFrame = ts;
     advanceCoverage();
     if (shouldDraw(ts)) drawGlobe();
@@ -238,6 +236,13 @@
   /* ================= Панель под глобусом ================= */
 
   function setupGlobeBar() {
+    $("coordinateFrame").addEventListener("change", () => {
+      App.globe.setFrame($("coordinateFrame").value);
+      $("frameNote").textContent = App.globe.getFrame() === "eci"
+        ? "Вид из неподвижной системы модели: Земля вращается под орбитами. Линии — проекции плоскостей на сферу."
+        : "Вид, связанный с Землёй: материки неподвижны, орбитальные плоскости смещаются. Расчёт покрытия тот же.";
+      drawGlobe();
+    });
     const play = $("play");
     setPlaying = on => {
       playing = on;
@@ -288,8 +293,8 @@
     const w = App.coverage.windowByKey(state.window);
     $("windowNote").textContent =
       "Окно моделирования — " + (w.durationS / 3600) + " ч с шагом " + w.stepS + " с: " +
-      "полный оборот Земли под группировкой. Более короткое окно систематически занижает " +
-      "перерывы, поэтому выбора здесь нет. Насколько ответ зависит от шага и сетки, " +
+      "расчёт за первые сутки модели. Более короткое окно может занижать перерывы. " +
+      "Насколько ответ зависит от шага и сетки, " +
       "показывает проверка сходимости.";
   }
 

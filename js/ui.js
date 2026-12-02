@@ -17,7 +17,7 @@
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   }
 
-  const digitsFor = def => (def.step < 1 ? 1 : 0);
+  const digitsFor = def => def.displayDigits ?? Math.max(0, Math.ceil(-Math.log10(def.step)));
 
   /**
    * Значение в пределах ползунка и на его шаге. Без этого в поле «плоскостей» можно
@@ -70,7 +70,10 @@
       const v = state[c.key];
       return `<li><span>${c.label}</span><b>${f.num(v, c.step < 1 ? 1 : 0)}\u2009${c.unit}</b></li>`;
     }).join("");
-    host.innerHTML = `<p>Остальное взято из открытого отчёта 3GPP TR 38.821:</p><ul>${facts}</ul>`;
+    host.innerHTML = `<p>Параметры линии и расчёт апертуры:</p><ul>${facts}` +
+      `<li><span>Мощность в ваттах</span><b>${f.num(App.link.wattsFromDbm(state.termTxDbm), 3)} Вт</b></li>` +
+      `<li><span>Усиление по эффективной апертуре</span><b>${f.num(App.link.antennaGainDbi(state), 2)} дБи</b></li></ul>` +
+      `<p>Эффективная площадь не равна геометрической. Потери плоской антенны — геометрическая модель, без реальной диаграммы ФАР.</p>`;
   }
 
   /**
@@ -401,7 +404,7 @@
          <th>спутник в зените</th>
          <th>край зоны, ${f.num(s.minElevationDeg, 0)}°</th></tr></thead><tbody>` +
       row("Мощность передатчика терминала", f.num(s.termTxDbm, 1) + " дБм", f.num(s.termTxDbm, 1) + " дБм") +
-      row("Усиление антенны терминала", f.signed(s.termGainDbi, 1) + " дБи", f.signed(s.termGainDbi, 1) + " дБи") +
+      row("Усиление антенны терминала", f.signed(App.link.antennaGainDbi(s), 1) + " дБи", f.signed(App.link.antennaGainDbi(s), 1) + " дБи") +
       row("Потери на отклонение луча", loss(z.scanLossDb, 2) + " дБ", loss(e.scanLossDb, 2) + " дБ") +
       row("Наклонная дальность", f.num(z.distanceKm, 0) + " км", f.num(e.distanceKm, 0) + " км") +
       row("Потери в свободном пространстве", loss(z.pathLossDb, 2) + " дБ", loss(e.pathLossDb, 2) + " дБ") +
@@ -511,7 +514,9 @@
     const host = $("timeline"), line = $("tlNow");
     if (!line) return;
     const labelW = Number(host.dataset.labelW), W = Number(host.dataset.width);
-    const minutes = ((tSec / 60) % DAY_MIN + DAY_MIN) % DAY_MIN;
+    line.style.display = tSec < 0 || tSec > DAY_MIN * 60 ? "none" : "";
+    if (tSec < 0 || tSec > DAY_MIN * 60) return;
+    const minutes = tSec / 60;
     const xx = labelW + ((W - labelW - 8) * minutes) / DAY_MIN;
     line.setAttribute("x1", xx);
     line.setAttribute("x2", xx);

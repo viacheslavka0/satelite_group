@@ -23,7 +23,7 @@
   const KEYS = {
     altitudeKm: "h", inclinationDeg: "i", planes: "P", satsPerPlane: "S",
     phasing: "F", pattern: "pat", minElevationDeg: "el",
-    freqGHz: "f", termTxDbm: "ptx", termGainDbi: "gt", termAntenna: "ant",
+    freqGHz: "f", termTxDbm: "ptx", termEffectiveAreaM2: "ae", termAntenna: "ant",
     satGOverTDbK: "gtk", bandwidthMHz: "bw", rainZenithDb: "rain",
     useJ2: "j2", window: "win"
   };
@@ -32,7 +32,8 @@
   /* ---------- Ссылка на расчёт ---------- */
 
   function encode(state) {
-    const parts = [];
+    state = App.link.normalizeState(state);
+    const parts = ["v=6"];
     for (const [full, short] of Object.entries(KEYS)) {
       const value = state[full];
       if (value === App.DEFAULT_STATE[full]) continue;   // в ссылку идёт только отличие от начальных
@@ -52,8 +53,15 @@
 
   function decode(hash) {
     const out = {};
+    let legacyGain = 43.2;
+    const version = new URLSearchParams((hash || "").replace(/^#/, "")).get("v");
     (hash || "").replace(/^#/, "").split("&").forEach(pair => {
       const [short, raw] = pair.split("=");
+      if (short === "gt" && raw !== undefined) {
+        const gain = Number(raw);
+        if (Number.isFinite(gain)) legacyGain = Math.min(50, Math.max(25, gain));
+        return;
+      }
       const key = INVERSE[short];
       if (!key || raw === undefined) return;
       const def = App.DEFAULT_STATE[key];
@@ -64,7 +72,8 @@
         if (!isFinite(v)) return;
         if (ctrl) {
           v = Math.min(ctrl.max, Math.max(ctrl.min, v));
-          v = Number((ctrl.min + Math.round((v - ctrl.min) / ctrl.step) * ctrl.step).toFixed(6));
+          if (key !== "termEffectiveAreaM2")
+            v = Number((ctrl.min + Math.round((v - ctrl.min) / ctrl.step) * ctrl.step).toFixed(6));
         }
         out[key] = v;
       } else {
@@ -73,6 +82,8 @@
         if (allowed.includes(raw)) out[key] = raw;
       }
     });
+    if (version !== "6" && out.termEffectiveAreaM2 === undefined)
+      out.termEffectiveAreaM2 = App.link.effectiveAreaFromGain(legacyGain, out.freqGHz || App.DEFAULT_STATE.freqGHz);
     if (out.phasing !== undefined) {
       out.phasing = Math.min(out.phasing, Math.max(0, (out.planes !== undefined ? out.planes : App.DEFAULT_STATE.planes) - 1));
     }
@@ -106,7 +117,17 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       const saved = raw ? JSON.parse(raw) : [];
       journal = Array.isArray(saved) ? saved.filter(e => e && e.state && e.metrics).slice(0, 100)
-        .map(e => Object.assign({}, e, { id: e.id || App.experiments.id() })) : [];
+        .map(e => {
+          const entry = Object.assign({}, e, { id: e.id || App.experiments.id(), state: App.link.normalizeState(e.state) });
+          if (e.experiment) {
+            const before = Object.assign({}, e.experiment.before, { state: App.link.normalizeState(e.experiment.before.state) });
+            const keys = App.experiments.changedKeys(before.state, entry.state);
+            entry.experiment = Object.assign({}, e.experiment, { before,
+              changedKey: e.experiment.changedKey === "termGainDbi" ? "termEffectiveAreaM2" : e.experiment.changedKey,
+              legacy: !!e.experiment.legacy || keys.length > 1 });
+          }
+          return entry;
+        }) : [];
     } catch (e) { journal = []; }
     return journal;
   }
